@@ -48,9 +48,9 @@ On Linux or macOS, run `python3 tools/lovends/lovends.py build mygame -o mygame.
 | [Troubleshooting](docs/troubleshooting.md) | common errors and fixes |
 | [Contributing](docs/contributing.md) | repository layout, rebuilding the runtime, tests, design docs |
 
-## Status
+## AI DISCLOSURE  
 
-All examples run in melonDS. Real DS hardware hasn't been tested yet.
+This project was basically all made by Claude as a fun idea that would've taken me too long to make otherwise. It works amazingly though and it is a nice tool if you want to make DS homebrew without learning C
 
 ## License
 
