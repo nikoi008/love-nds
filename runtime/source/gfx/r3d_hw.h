@@ -43,6 +43,11 @@ void r3d_hw_texcoord(int16_t u, int16_t v);
 void r3d_hw_end(void);
 void r3d_hw_scissor(int x, int y, int w, int h);
 
+// Screen-only variants (see below); the host's functions check r3d_cv_on
+// themselves, so they are the same calls.
+#define r3d_hw_gx_texcoord(u, v)    r3d_hw_texcoord((u), (v))
+#define r3d_hw_gx_vertex(x, y)      r3d_hw_vertex((x), (y))
+
 #else
 
 // --- Nintendo DS ------------------------------------------------------------
@@ -150,6 +155,18 @@ static inline void r3d_hw_texcoord(int16_t u, int16_t v)
         cv_texcoord(u, v);
     else
         glTexCoord2t16(u, v);
+}
+
+// The same two commands for callers that already checked !r3d_cv_on (the
+// text loop): a single register write each, no branch.
+static inline void r3d_hw_gx_texcoord(int16_t u, int16_t v)
+{
+    glTexCoord2t16(u, v);
+}
+
+static inline void r3d_hw_gx_vertex(int16_t x, int16_t y)
+{
+    glVertex2v16(x, y);
 }
 
 #endif // LNDS_HOST

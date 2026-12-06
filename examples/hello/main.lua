@@ -1,8 +1,7 @@
 -- love-nds hello: a plain LÖVE program loaded from NitroFS.
 --
 -- D-pad moves the square, A ("x") changes its colour, B ("z") pauses the
--- spinner, the stylus drags a dot, START ("return") raises a test error,
--- SELECT ("escape") quits.
+-- spinner, the stylus drags a dot, START ("return") raises a test error.
 
 local util = require("util")        -- nitro:/util.lua, tests require()
 
@@ -29,7 +28,6 @@ function love.keypressed(key)
     if key == "x" then colour = colour % #colours + 1 end
     if key == "z" then paused = not paused end
     if key == "return" then error("test error from love.keypressed") end
-    if key == "escape" then love.event.quit() end
 end
 
 function love.mousepressed(x, y) touch = { x = x, y = y } end
@@ -99,7 +97,7 @@ function love.draw()
         "draws %-4d polys %-4d    \n" ..
         "lua heap %4d KB peak %4d KB\n" ..
         "player %3d,%3d          \n\n" ..
-        "D-pad move   A colour\nB pause      SELECT quit\n" ..
+        "D-pad move   A colour\nB pause\n" ..
         "START test error\nstylus drag dot\n\n" ..
         "%-31s\n%-31s\n%-31s\n%-31s\n",
         _VERSION, love.system.getOS(),

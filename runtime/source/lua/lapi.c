@@ -178,7 +178,7 @@ LUA_API int lua_gettop (lua_State *L) {
 }
 
 
-LUA_API void lua_settop (lua_State *L, int idx) {
+LNDS_HOT(lua_settop) LUA_API void lua_settop (lua_State *L, int idx) {
   CallInfo *ci;
   StkId func, newtop;
   ptrdiff_t diff;  /* difference for new top */
@@ -281,7 +281,7 @@ LUA_API void lua_pushvalue (lua_State *L, int idx) {
 */
 
 
-LUA_API int lua_type (lua_State *L, int idx) {
+LNDS_HOT(lua_type) LUA_API int lua_type (lua_State *L, int idx) {
   const TValue *o = index2value(L, idx);
   return (isvalid(L, o) ? ttype(o) : LUA_TNONE);
 }
@@ -376,7 +376,7 @@ LUA_API size_t lua_stringtonumber (lua_State *L, const char *s) {
 }
 
 
-LUA_API lua_Number lua_tonumberx (lua_State *L, int idx, int *pisnum) {
+LNDS_HOT(lua_tonumberx) LUA_API lua_Number lua_tonumberx (lua_State *L, int idx, int *pisnum) {
   lua_Number n = 0;
   const TValue *o = index2value(L, idx);
   int isnum = tonumber(o, &n);
@@ -386,7 +386,7 @@ LUA_API lua_Number lua_tonumberx (lua_State *L, int idx, int *pisnum) {
 }
 
 
-LUA_API lua_Integer lua_tointegerx (lua_State *L, int idx, int *pisnum) {
+LNDS_HOT(lua_tointegerx) LUA_API lua_Integer lua_tointegerx (lua_State *L, int idx, int *pisnum) {
   lua_Integer res = 0;
   const TValue *o = index2value(L, idx);
   int isnum = tointeger(o, &res);
@@ -396,13 +396,53 @@ LUA_API lua_Integer lua_tointegerx (lua_State *L, int idx, int *pisnum) {
 }
 
 
-LUA_API int lua_toboolean (lua_State *L, int idx) {
+/*
+** love-nds: read the arguments idx .. idx+n-1 (idx > 0) as numbers, with
+** no conversion and no error: out[k] gets the integer (bit k of *isint
+** set) or the float. Returns how many leading arguments are numbers; it
+** stops at the first that is not (absent, nil, a string, ...), and the
+** caller then reads that one with the usual luaL_check* function, which
+** converts strings and raises the usual errors. If 'stop' is not NULL it
+** gets the type of that argument (LUA_TNONE if absent, or if all n are
+** numbers). One call instead of one per argument for the bindings' common
+** case (see LOVE-NDS-PATCHES.md).
+*/
+LNDS_HOT(lua_lnds_tonumbers) LUA_API int lua_lnds_tonumbers (lua_State *L, int idx, int n,
+                                    lua_LndsNumber *out, unsigned *isint, int *stop) {
+  CallInfo *ci = L->ci;
+  StkId o = ci->func.p + idx;
+  unsigned mask = 0;
+  int k, t = LUA_TNONE;
+  api_check(L, idx > 0, "positive index expected");
+  for (k = 0; k < n; k++, o++) {
+    const TValue *v;
+    if (o >= L->top.p) break;
+    v = s2v(o);
+    if (ttisinteger(v)) {
+      out[k].i = ivalue(v);
+      mask |= 1u << k;
+    }
+    else if (ttisfloat(v))
+      out[k].n = fltvalue(v);
+    else {
+      t = ttype(v);
+      break;
+    }
+  }
+  *isint = mask;
+  if (stop)
+    *stop = t;
+  return k;
+}
+
+
+LNDS_HOT(lua_toboolean) LUA_API int lua_toboolean (lua_State *L, int idx) {
   const TValue *o = index2value(L, idx);
   return !l_isfalse(o);
 }
 
 
-LUA_API const char *lua_tolstring (lua_State *L, int idx, size_t *len) {
+LNDS_HOT(lua_tolstring) LUA_API const char *lua_tolstring (lua_State *L, int idx, size_t *len) {
   TValue *o;
   lua_lock(L);
   o = index2value(L, idx);
@@ -502,7 +542,7 @@ LUA_API void lua_pushnil (lua_State *L) {
 }
 
 
-LUA_API void lua_pushnumber (lua_State *L, lua_Number n) {
+LNDS_HOT(lua_pushnumber) LUA_API void lua_pushnumber (lua_State *L, lua_Number n) {
   lua_lock(L);
   setfltvalue(s2v(L->top.p), n);
   api_incr_top(L);
@@ -510,7 +550,7 @@ LUA_API void lua_pushnumber (lua_State *L, lua_Number n) {
 }
 
 
-LUA_API void lua_pushinteger (lua_State *L, lua_Integer n) {
+LNDS_HOT(lua_pushinteger) LUA_API void lua_pushinteger (lua_State *L, lua_Integer n) {
   lua_lock(L);
   setivalue(s2v(L->top.p), n);
   api_incr_top(L);
@@ -741,7 +781,7 @@ LUA_API int lua_rawget (lua_State *L, int idx) {
 }
 
 
-LUA_API int lua_rawgeti (lua_State *L, int idx, lua_Integer n) {
+LNDS_HOT(lua_rawgeti) LUA_API int lua_rawgeti (lua_State *L, int idx, lua_Integer n) {
   Table *t;
   lua_lock(L);
   t = gettable(L, idx);

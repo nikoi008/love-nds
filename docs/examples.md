@@ -61,7 +61,7 @@ D-pad or the stylus moves the paddle, A or a tap serves, START pauses.
 
 The smallest program. D-pad moves a square, A changes its colour, B pauses
 the spinner, the stylus drags a dot. START raises a test error so you can see
-the error screen, SELECT quits. It also loads `util.lua` with `require`.
+the error screen. It also loads `util.lua` with `require`.
 
 ## Input (`examples/input`)
 
@@ -126,6 +126,16 @@ the bottom screen is redrawn: every 2nd frame (30 fps each), every 3rd (top
 L + R and press SELECT to see the profiler, which reports the real frame
 rate of each screen.
 
+## Banner (`examples/banner`)
+
+<img src="images/banner.png" width="512" alt="The love-nds banner">
+
+The banner at the top of the README, drawn live by the DS: the console icon
+and pixel hearts are plain rectangles, the title is the built-in font at
+32 px. The bottom screen types out taglines one by one. Tap it to send
+hearts floating up, and press A for the next line. The README image is the
+256 x 64 strip in the middle of the top screen, scaled up 5x.
+
 ## Audio (`examples/audio`)
 
 <img src="img/host/audio_110.png" width="256" alt="Audio">
@@ -156,4 +166,6 @@ first (see [Getting started](getting-started.md#saving-in-melonds-sd-card)).
 
 `tests/api` is the API test suite (run by `tools/test.sh`), and
 `tests/error` and `tests/errhandler` show the built-in error screen and a
-custom `love.errorhandler`.
+custom `love.errorhandler`. `tests/inlinec` shows [inline C](inline-c.md):
+C functions written in `main.lua` and called every frame, timed against the
+same code in Lua (building it needs BlocksDS).

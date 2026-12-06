@@ -43,6 +43,7 @@ void lnds_errscreen_show(const char *title, const char *msg,
 {
     // A game in dual-screen mode has replaced the bottom console: bring it back.
     lnds_plat_dual_enable(false);
+    lnds_plat_set_main_screen(false);       // the error text goes on the top screen
 
     lnds_log_debug("%s\n", title);
     nocashMessage(msg);

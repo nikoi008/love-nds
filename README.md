@@ -1,8 +1,13 @@
+<p align="center">
+<img src="docs/images/banner.png" width="1280" alt="love-nds: LÖVE 11 on the Nintendo DS">
+</p>
+
 # love-nds
 
 **Write Nintendo DS games with the LÖVE 11 API.** love-nds turns a normal
 LÖVE game folder into a `.nds` ROM that runs on a DS, DSi, 3DS or in melonDS.
-You don't need a C compiler.
+You don't need a C compiler (unless you want to
+[mix in C](docs/inline-c.md) for speed).
 
 <p>
 <img src="docs/img/host/primitives_179.png" width="384" alt="The primitives example">
@@ -44,6 +49,7 @@ On Linux or macOS, run `python3 tools/lovends/lovends.py build mygame -o mygame.
 | [Examples](docs/examples.md) | what each example shows, including the Pixel Forge game |
 | [API reference](docs/05-api.md) | every supported function, `conf.lua` options, `love.nds`, profiler |
 | [Audio](docs/08-audio.md) | sound formats and limits |
+| [Inline C](docs/inline-c.md) | write fast C functions inside your `.lua` files (needs BlocksDS) |
 | [Packaging and `lovends.json`](docs/06-build-and-roadmap.md) | how game files are converted, ROM options |
 | [Troubleshooting](docs/troubleshooting.md) | common errors and fixes |
 | [Contributing](docs/contributing.md) | repository layout, rebuilding the runtime, tests, design docs |

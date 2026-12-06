@@ -555,9 +555,17 @@ if ndsconf.profiler then nds.setProfiler(true, true, ndsconf.profiler == "lua") 
 
 -- 4. love.run ------------------------------------------------------------------------
 
+-- While L and R are held, SELECT, START and Y are the profiler hotkeys (see
+-- love.run): their key events do not reach the game, so a game that quits or
+-- restarts on SELECT ("escape") is not stopped by the profiler toggle.
+local function hotkey(k)
+    if not (nds.isDown("l") and nds.isDown("r")) then return false end
+    return k == nds.getKey("select") or k == nds.getKey("start") or k == nds.getKey("y")
+end
+
 love.handlers = setmetatable({
-    keypressed = function(k, s, r) if love.keypressed then return love.keypressed(k, s, r) end end,
-    keyreleased = function(k, s) if love.keyreleased then return love.keyreleased(k, s) end end,
+    keypressed = function(k, s, r) if love.keypressed and not hotkey(k) then return love.keypressed(k, s, r) end end,
+    keyreleased = function(k, s) if love.keyreleased and not hotkey(k) then return love.keyreleased(k, s) end end,
     mousepressed = function(x, y, b, t, p) if love.mousepressed then return love.mousepressed(x, y, b, t, p) end end,
     mousereleased = function(x, y, b, t, p) if love.mousereleased then return love.mousereleased(x, y, b, t, p) end end,
     mousemoved = function(x, y, dx, dy, t) if love.mousemoved then return love.mousemoved(x, y, dx, dy, t) end end,

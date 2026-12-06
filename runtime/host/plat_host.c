@@ -94,6 +94,12 @@ void lnds_plat_wait_vblank(void)
     cv_vram_swap();             // canvases changed this frame show from now on
 }
 
+void lnds_plat_wait_frame_shown(bool empty)
+{
+    (void)empty;                // the host swaps at once
+    lnds_plat_wait_vblank();
+}
+
 static bool sleep_enabled = true;
 
 void lnds_plat_set_sleep_enabled(bool enabled)

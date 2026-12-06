@@ -7,6 +7,7 @@
 #   source env.sh
 #   make                    -> runtime.nds
 #   make GAME=../examples/x -> put a game into the ROM's own NitroFS
+#   make CMOD_DIR=build/cmod/x -> also link a game's inline C (see below)
 #
 # This file only chooses sources, defines and libraries; the compiling is done
 # by BlocksDS's own rom_arm9arm7 makefiles, so toolchain updates are picked up.
@@ -42,13 +43,29 @@ V := @
 endif
 
 ROM := $(NAME).nds
+ARM9_ELF := build/arm9.elf
+
+# Inline C (docs/inline-c.md): lovends writes the C from a game's --[[C
+# blocks into CMOD_DIR/src and runs `make CMOD_DIR=...`. Those files are
+# compiled into the ARM9 binary, which is linked to CMOD_DIR/arm9.elf and
+# packed into CMOD_DIR/runtime.nds; the runtime's own objects in build/arm9
+# are shared, and build/arm9.elf and runtime.nds are left alone.
+CMOD_DIR ?=
+ARM9_SOURCEDIRS := source
+ARM9_OUT :=
+ifneq ($(CMOD_DIR),)
+ARM9_SOURCEDIRS += $(CMOD_DIR)/src
+ARM9_ELF := $(CMOD_DIR)/arm9.elf
+ARM9_OUT := ELF=$(ARM9_ELF) MAP=$(CMOD_DIR)/arm9.map
+ROM := $(CMOD_DIR)/runtime.nds
+endif
 
 # Variables the BlocksDS sub-makefiles read (they take them with ?=).
 # -Wextra on our own code; the vendored Lua and WavPack are warning-clean at
 # -Wall or ignored by it.
 EXPORT_COMMON := BLOCKSDS="$(BLOCKSDS)" BLOCKSDSEXT="$(BLOCKSDSEXT)" \
                  WONDERFUL_TOOLCHAIN="$(WONDERFUL_TOOLCHAIN)"
-ARM9_VARS := SOURCEDIRS="source" INCLUDEDIRS="source source/lua common" \
+ARM9_VARS := SOURCEDIRS="$(ARM9_SOURCEDIRS)" INCLUDEDIRS="source source/lua common" \
              BINDIRS="prelude" DEFINES="$(DEFINES)" LIBS="-lnds9" CFLAGS="-Wextra"
 ARM7_VARS := SOURCEDIRS="arm7 vendor/wavpack" \
              INCLUDEDIRS="arm7 common vendor/wavpack" LIBS="-lnds7"
@@ -58,7 +75,7 @@ ARM7_VARS := SOURCEDIRS="arm7 vendor/wavpack" \
 all: $(ROM)
 
 arm9:
-	$(V)+env $(EXPORT_COMMON) $(ARM9_VARS) $(MAKE) -f $(MK)/Makefile.arm9 --no-print-directory
+	$(V)+env $(EXPORT_COMMON) $(ARM9_VARS) $(MAKE) -f $(MK)/Makefile.arm9 --no-print-directory $(ARM9_OUT)
 
 arm7:
 	$(V)+env $(EXPORT_COMMON) $(ARM7_VARS) $(MAKE) -f $(MK)/Makefile.arm7 --no-print-directory
@@ -69,7 +86,7 @@ GAME_FULL_TITLE := $(GAME_TITLE);$(GAME_SUBTITLE);$(GAME_AUTHOR)
 $(ROM): arm9 arm7
 	@echo "  NDSTOOL $@"
 	$(V)$(BLOCKSDS)/tools/ndstool/ndstool -c $@ \
-		-7 build/arm7.elf -9 build/arm9.elf \
+		-7 build/arm7.elf -9 $(ARM9_ELF) \
 		-b $(GAME_ICON) "$(GAME_FULL_TITLE)" \
 		-d $(NITROFSDIR)
 

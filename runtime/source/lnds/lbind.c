@@ -5,11 +5,12 @@
 #include <string.h>
 
 #include "core/fixconv.h"
+#include "core/hot.h"
 #include "lnds/lbind.h"
 
 #define FIX_LIMIT   ((lua_Number)32767)
 
-lnds_fix16 lnds_tofix(lua_Number v)
+static inline lnds_fix16 tofix(lua_Number v)
 {
 #if defined(LUA_FLOAT_TYPE) && LUA_FLOAT_TYPE == LUA_FLOAT_FLOAT
     // float32 numbers (the DS build): integer-only conversion, no soft-float.
@@ -25,24 +26,50 @@ lnds_fix16 lnds_tofix(lua_Number v)
 #endif
 }
 
-lnds_fix16 lnds_checkfix(lua_State *L, int idx)
+static inline lnds_fix16 int_tofix(lua_Integer i)
 {
-    int isint;
-    lua_Integer i = lua_tointegerx(L, idx, &isint);
-    if (isint)
-    {
-        if (i > 32767) i = 32767;
-        if (i < -32767) i = -32767;
-        return (lnds_fix16)(i * LNDS_FIX16_ONE);
-    }
-    return lnds_tofix(luaL_checknumber(L, idx));
+    if (i > 32767) i = 32767;
+    if (i < -32767) i = -32767;
+    return (lnds_fix16)(i * LNDS_FIX16_ONE);
 }
 
-lnds_fix16 lnds_optfix(lua_State *L, int idx, lnds_fix16 def)
+lnds_fix16 lnds_tofix(lua_Number v)
 {
+    return tofix(v);
+}
+
+// Integers are clamped to +-32767, floats converted by tofix (the same
+// values for integral floats). The argument's own type is read, so a float
+// argument costs no float-to-integer test (that is a soft-float floor).
+LNDS_HOT(lnds_checkfix) lnds_fix16 lnds_checkfix(lua_State *L, int idx)
+{
+    lua_LndsNumber v;
+    unsigned isint;
+    if (lua_lnds_tonumbers(L, idx, 1, &v, &isint, NULL) == 1)
+        return isint ? int_tofix(v.i) : tofix(v.n);
+    return tofix(luaL_checknumber(L, idx));     // strings, errors
+}
+
+LNDS_HOT(lnds_checkfixn) void lnds_checkfixn(lua_State *L, int idx, int n, lnds_fix16 *out)
+{
+    lua_LndsNumber v[8];
+    unsigned isint;
+    int k = lua_lnds_tonumbers(L, idx, n, v, &isint, NULL);
+    for (int i = 0; i < k; i++)
+        out[i] = ((isint >> i) & 1) ? int_tofix(v[i].i) : tofix(v[i].n);
+    for (int i = k; i < n; i++)
+        out[i] = lnds_checkfix(L, idx + i);
+}
+
+LNDS_HOT(lnds_optfix) lnds_fix16 lnds_optfix(lua_State *L, int idx, lnds_fix16 def)
+{
+    lua_LndsNumber v;
+    unsigned isint;
+    if (lua_lnds_tonumbers(L, idx, 1, &v, &isint, NULL) == 1)
+        return isint ? int_tofix(v.i) : tofix(v.n);
     if (lua_isnoneornil(L, idx))
         return def;
-    return lnds_checkfix(L, idx);
+    return tofix(luaL_checknumber(L, idx));     // strings, errors
 }
 
 int lnds_checkint_clamped(lua_State *L, int idx)

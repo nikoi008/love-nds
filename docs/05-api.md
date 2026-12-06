@@ -404,7 +404,9 @@ inside vblank.
 Turn it on with `t.nds = { profiler = true }` in `conf.lua`, with
 `love.nds.setProfiler(true)`, or on the DS by holding **L + R and pressing
 SELECT** (again to turn it off). **L + R + START** writes the last report to
-`profile.txt` in the save folder (needs an SD card). The console screen
+`profile.txt` in the save folder (needs an SD card). While L and R are held,
+SELECT, START and Y do not send key events to the game, so these hotkeys
+never quit or restart it. The console screen
 shows, once a second, averaged over 60 frames (worst frame in brackets):
 
 * `frame`: time between frame starts (16.7 ms is 60 fps, 33.3 ms is 30 fps)

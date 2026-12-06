@@ -800,5 +800,17 @@
 
 
 
+/*
+** love-nds: LNDS_HOT(name) places a hot function in ITCM as ARM code on the
+** Nintendo DS (same definition as runtime/source/core/hot.h; see there).
+*/
+#ifndef LNDS_HOT
+#if defined(__NDS__) && defined(ARM9) && !defined(__INTELLISENSE__) && !defined(LNDS_NO_ITCM)
+#define LNDS_HOT(name) __attribute__((__section__(".itcm.text." #name), __target__("arm"), __noinline__))
+#else
+#define LNDS_HOT(name)
+#endif
+#endif
+
 #endif
 

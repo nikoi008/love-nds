@@ -200,6 +200,11 @@ LUA_API const char     *(lua_typename) (lua_State *L, int tp);
 
 LUA_API lua_Number      (lua_tonumberx) (lua_State *L, int idx, int *isnum);
 LUA_API lua_Integer     (lua_tointegerx) (lua_State *L, int idx, int *isnum);
+/* love-nds: numbers of several arguments in one call (see lapi.c) */
+typedef union lua_LndsNumber { lua_Integer i; lua_Number n; } lua_LndsNumber;
+LUA_API int             (lua_lnds_tonumbers) (lua_State *L, int idx, int n,
+                                          lua_LndsNumber *out, unsigned *isint,
+                                          int *stop);
 LUA_API int             (lua_toboolean) (lua_State *L, int idx);
 LUA_API const char     *(lua_tolstring) (lua_State *L, int idx, size_t *len);
 LUA_API lua_Unsigned    (lua_rawlen) (lua_State *L, int idx);

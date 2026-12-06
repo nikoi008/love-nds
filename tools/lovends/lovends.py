@@ -7,7 +7,9 @@
   python lovends.py default-font OUT.bin          regenerate the built-in font
 
 Needs Python 3.8+ and Pillow 9.1+ (with FreeType for fonts). The runtime ROM is
-built once with BlocksDS (runtime/); games need no compiler.
+built once with BlocksDS (runtime/); games need no compiler, unless they
+contain inline C (docs/inline-c.md), which is compiled into the runtime with
+BlocksDS when the game is built.
 """
 
 import argparse
@@ -17,7 +19,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-from lnds import dfnt, ndsrom, project  # noqa: E402
+from lnds import dfnt, inlinec, ndsrom, project  # noqa: E402
 
 # The runtime built from source (runtime/build.sh) and the prebuilt copy
 # shipped in the repository. The newer one is used.
@@ -63,6 +65,10 @@ def cmd_stage(a):
     report = project.Report()
     files = project.stage(a.game, None, report)
     project.write_tree(files, a.out)
+    if a.c_out:
+        names = inlinec.write_sources(report.cblocks, a.c_out)
+        print("inline C: %d modules, %d files in %s" % (
+            len({b.module for b in report.cblocks}), len(names), a.c_out))
     for line in report.lines:
         print(line)
     for w in report.warnings:
@@ -112,6 +118,8 @@ def main(argv=None):
     s = sub.add_parser("stage", help="convert assets only")
     s.add_argument("game")
     s.add_argument("out")
+    s.add_argument("--c-out", help="write the C generated from --[[C blocks here "
+                   "(for the host test build)")
     s.set_defaults(fn=cmd_stage)
     i = sub.add_parser("info", help="show a ROM's files")
     i.add_argument("rom")

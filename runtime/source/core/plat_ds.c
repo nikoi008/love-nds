@@ -17,6 +17,50 @@ void lnds_plat_wait_vblank(void)
     cv_vram_swap();             // canvases changed this frame show from now on
 }
 
+// GXSTAT bits (libnds names only some of them, and not in every version).
+#define GX_FIFO_EMPTY   BIT(26)         // the geometry command FIFO is empty
+#define GX_BUSY         BIT(27)         // the geometry engine is busy
+
+// Has the 3D engine swapped in the frame that r3d_end_frame handed over?
+// SwapBuffers is the frame's last command. Once it has been executed the
+// geometry engine stops (GXSTAT busy) until the next vblank starts, swaps
+// buffers there and resets the polygon / vertex RAM counts to 0.
+static bool frame_swapped(bool empty)
+{
+    u32 st = GFX_STATUS;
+    if (!(st & GX_FIFO_EMPTY))
+        return false;                   // still working through the frame's commands
+    if (!empty)
+        return GFX_POLYGON_RAM_USAGE == 0 && GFX_VERTEX_RAM_USAGE == 0;
+    return !(st & GX_BUSY);     // a frame without polygons: only the busy bit tells
+}
+
+void lnds_plat_wait_frame_shown(bool empty)
+{
+    // Usually the swap happens at the next vblank. But when the geometry
+    // engine is still busy with the frame at that vblank, the swap waits for
+    // the one after; and when the vblank came between glFlush and this call,
+    // it has happened already. Both used to make dual-screen mode flip the
+    // screens one frame away from the swap, so that one screen's picture
+    // showed on the other for a frame.
+    for (int n = 0; n < 4; n++)         // bounded, in case the 3D engine is off
+    {
+        // Clear the vblank flag before testing, so a vblank that starts
+        // between the test and the wait ends the wait at once.
+        int old = enterCriticalSection();
+        INTR_WAIT_FLAGS &= ~IRQ_VBLANK;
+        leaveCriticalSection(old);
+        if (frame_swapped(empty))
+            break;
+        swiIntrWait(0, IRQ_VBLANK);     // 0: return at once if the flag is set
+        // After a swap the busy bit stays set for a few hundred cycles.
+        if (empty)
+            while ((GFX_STATUS & GX_BUSY) && REG_VCOUNT >= 192 && REG_VCOUNT < 200)
+                ;
+    }
+    cv_vram_swap();
+}
+
 void lnds_plat_set_sleep_enabled(bool enabled)
 {
     if (enabled)
@@ -144,7 +188,9 @@ bool lnds_plat_dual_enable(bool on)
         while (dmaBusy(DUAL_DMA))
             ;
         dual_on = false;
-        lcdMainOnTop();                         // the caller applies the game's own choice
+        // The screens are left as they are: the 3D engine still shows the
+        // last dual-screen frame. The caller picks the main screen once the
+        // next frame is on screen (or straight away, see errscreen_ds.c).
         vramSetBankC(VRAM_C_LCD);               // the picture is gone, C is free again
         PrintConsole *con = lnds_plat_console_init();   // sub engine back to the text console
         lnds_log_set_console(dual_console != NULL ? dual_console : con);

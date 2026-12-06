@@ -340,18 +340,33 @@ static int l_frameEnd(lua_State *L)
     return 0;
 }
 
+// Set when dual-screen mode was switched off: the main screen is chosen
+// again once the next frame is on screen.
+static bool screen_pending;
+
 // Wait for the next frame: one vblank at vsync 1, two at vsync 2. In
 // dual-screen mode the argument says which scene (0 top, 1 bottom) the frame
-// that just ended was; the first vblank shows it, so that is when the
-// screens are flipped and the capture started.
+// that just ended was. The screens are flipped and the capture started in
+// the vblank that actually shows that frame, which is not always the next
+// one (see lnds_plat_wait_frame_shown).
 static int l_waitVBlank(lua_State *L)
 {
     int scene = (int)luaL_optinteger(L, 1, 0);
+    bool sync = lnds_plat_dual_active() || screen_pending;
     for (int i = 0; i < vsync; i++)
     {
-        lnds_plat_wait_vblank();
-        if (i == 0)
+        if (i == 0 && sync)
+        {
+            lnds_plat_wait_frame_shown(r3d_get_stats()->polys == 0);
             lnds_plat_dual_flip(scene);
+            if (screen_pending && !lnds_plat_dual_active())
+                lnds_plat_set_main_screen(main_bottom);
+            screen_pending = false;
+        }
+        else
+        {
+            lnds_plat_wait_vblank();
+        }
     }
     return 0;
 }
@@ -364,9 +379,10 @@ static int l_setDualScreen(lua_State *L)
     bool want = lua_toboolean(L, 1);
     if (want && lnds_canvas_count() > 0)
         return luaL_error(L, "love.nds.setDualScreen: not while canvases exist (both use VRAM banks C and D)");
+    bool was = lnds_plat_dual_active();
     bool now = lnds_plat_dual_enable(want);
-    if (!now)
-        lnds_plat_set_main_screen(main_bottom);     // back to the chosen screen
+    if (was && !now)
+        screen_pending = true;      // back to the chosen screen with the next frame
     if (want && !now)
         return luaL_error(L, "love.nds.setDualScreen: not available on this platform");
     return 0;
@@ -445,7 +461,7 @@ static int l_setMainScreen(lua_State *L)
 {
     static const char *const screens[] = { "top", "bottom", NULL };
     main_bottom = luaL_checkoption(L, 1, NULL, screens) == 1;
-    if (!lnds_plat_dual_active())               // dual-screen mode picks the screen itself
+    if (!lnds_plat_dual_active() && !screen_pending)   // else chosen with the next frame
         lnds_plat_set_main_screen(main_bottom);
     return 0;
 }
@@ -492,6 +508,7 @@ void lnds_open_window(lua_State *L)
 void lnds_open_nds(lua_State *L)
 {
     main_bottom = false;
+    screen_pending = false;
     lnds_plat_set_main_screen(false);
     lnds_register(L, "nds", nds_fns, NULL);
     lua_getfield(L, -1, "nds");

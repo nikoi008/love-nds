@@ -91,6 +91,14 @@ typedef struct
     int16_t u0, v0, u1, v1;
 } r3d_tquad_t;
 
+// A text glyph quad: destination rectangle in whole local pixels
+// (top-left x0, y0; bottom-right x1, y1), texture coordinates in t16.
+typedef struct
+{
+    int16_t x0, y0, x1, y1;
+    int16_t u0, v0, u1, v1;
+} r3d_gquad_t;
+
 // A quad whose four corners are already computed (SpriteBatch): corners in
 // local 16.16 coordinates in the order top-left, top-right, bottom-right,
 // bottom-left, texture coordinates in t16, and the sprite's own colour
@@ -232,6 +240,13 @@ uint32_t r3d_texture_memory(void);
 // Draw `n` textured quads of `tex` as one draw call, through `local` (may be
 // NULL) and then the current transform, tinted by the current colour.
 void r3d_draw_tquads(const r3d_texture_t *tex, const r3d_tquad_t *q, int n,
+                     const r3d_affine_t *local);
+
+// The same for text glyphs (r3d_gquad_t: whole-pixel rectangles). Draws
+// exactly what r3d_draw_tquads draws for the quads {x0 << 16, y0 << 16,
+// (x1 - x0) << 16, (y1 - y0) << 16, u0, v0, u1, v1}; when the transform
+// is a pure translation, no multiplication is done per glyph.
+void r3d_draw_gquads(const r3d_texture_t *tex, const r3d_gquad_t *q, int n,
                      const r3d_affine_t *local);
 
 // Draw `n` prepared quads (SpriteBatch) through `local` (may be NULL) and

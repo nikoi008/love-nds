@@ -5,6 +5,7 @@
 
 #include <string.h>
 
+#include "core/hot.h"
 #include "gfx/cv.h"
 #include "gfx/r3d.h"
 #include "gfx/r3d_hw.h"
@@ -106,7 +107,7 @@ static inline void bind(int name)
 
 // Reserve room for one draw call and set its polygon format. Returns false
 // if the draw must be skipped (invisible) or dropped (limits).
-static bool begin_draw_ex(int polys, int verts, int alpha5, uint16_t rgb)
+LNDS_HOT(begin_draw_ex) static bool begin_draw_ex(int polys, int verts, int alpha5, uint16_t rgb)
 {
     if (alpha5 == 0 || scissor_empty || polys <= 0)
         return false;               // invisible; not an error
@@ -221,7 +222,7 @@ void r3d_set_clear_color(int r, int g, int b)
     r3d_hw_clear_color(clamp255(r) >> 3, clamp255(g) >> 3, clamp255(b) >> 3);
 }
 
-void r3d_set_color(int r, int g, int b, int a)
+LNDS_HOT(r3d_set_color) void r3d_set_color(int r, int g, int b, int a)
 {
     cur_rgb = (uint16_t)((clamp255(r) >> 3) | ((clamp255(g) >> 3) << 5) |
                          ((clamp255(b) >> 3) << 10));
@@ -465,7 +466,7 @@ void r3d_transform_point(lnds_fix16 x, lnds_fix16 y,
 
 // --- rectangles ------------------------------------------------------------------
 
-void r3d_rect_fill(lnds_fix16 x, lnds_fix16 y, lnds_fix16 w, lnds_fix16 h)
+LNDS_HOT(r3d_rect_fill) void r3d_rect_fill(lnds_fix16 x, lnds_fix16 y, lnds_fix16 w, lnds_fix16 h)
 {
     if (!begin_draw(1, 4))
         return;
@@ -1044,7 +1045,7 @@ uint32_t r3d_texture_memory(void)
     return tex_bytes;
 }
 
-void r3d_draw_tquads(const r3d_texture_t *tex, const r3d_tquad_t *q, int n,
+LNDS_HOT(r3d_draw_tquads) void r3d_draw_tquads(const r3d_texture_t *tex, const r3d_tquad_t *q, int n,
                      const r3d_affine_t *local)
 {
     if (tex->name == 0 || n <= 0)
@@ -1097,6 +1098,111 @@ void r3d_draw_tquads(const r3d_texture_t *tex, const r3d_tquad_t *q, int n,
             r3d_hw_texcoord(g->u0, g->v1);
             put_local(&m, g->x, g->y + g->h);
         }
+    }
+    r3d_hw_end();
+    end_draw();
+}
+
+// --- text glyphs ---------------------------------------------------------------------
+
+static inline int16_t clamp16(int32_t v)
+{
+    if (v < -32768)
+        return -32768;
+    if (v > 32767)
+        return 32767;
+    return (int16_t)v;
+}
+
+// Glyph quads through any other transform (scaled, rotated) or into a
+// canvas: as r3d_draw_tquads. Kept out of ITCM (out of line), the common
+// case below is the one that has to be fast.
+__attribute__((__noinline__))
+static void gquads_general(const r3d_affine_t *mp, const r3d_gquad_t *q, int n)
+{
+    r3d_affine_t m = *mp;
+    if (m.b == 0 && m.c == 0)
+    {
+        for (int i = 0; i < n; i++)
+        {
+            const r3d_gquad_t *g = &q[i];
+            int16_t x0 = to_v16((((int64_t)m.a * ((lnds_fix16)g->x0 * LNDS_FIX16_ONE)) >> 16) + m.tx);
+            int16_t x1 = to_v16((((int64_t)m.a * ((lnds_fix16)g->x1 * LNDS_FIX16_ONE)) >> 16) + m.tx);
+            int16_t y0 = to_v16((((int64_t)m.d * ((lnds_fix16)g->y0 * LNDS_FIX16_ONE)) >> 16) + m.ty);
+            int16_t y1 = to_v16((((int64_t)m.d * ((lnds_fix16)g->y1 * LNDS_FIX16_ONE)) >> 16) + m.ty);
+            r3d_hw_texcoord(g->u0, g->v0);
+            put(x0, y0);
+            r3d_hw_texcoord(g->u1, g->v0);
+            put(x1, y0);
+            r3d_hw_texcoord(g->u1, g->v1);
+            put(x1, y1);
+            r3d_hw_texcoord(g->u0, g->v1);
+            put(x0, y1);
+        }
+        return;
+    }
+    for (int i = 0; i < n; i++)
+    {
+        const r3d_gquad_t *g = &q[i];
+        lnds_fix16 x0 = (lnds_fix16)g->x0 * LNDS_FIX16_ONE, x1 = (lnds_fix16)g->x1 * LNDS_FIX16_ONE;
+        lnds_fix16 y0 = (lnds_fix16)g->y0 * LNDS_FIX16_ONE, y1 = (lnds_fix16)g->y1 * LNDS_FIX16_ONE;
+        r3d_hw_texcoord(g->u0, g->v0);
+        put_local(&m, x0, y0);
+        r3d_hw_texcoord(g->u1, g->v0);
+        put_local(&m, x1, y0);
+        r3d_hw_texcoord(g->u1, g->v1);
+        put_local(&m, x1, y1);
+        r3d_hw_texcoord(g->u0, g->v1);
+        put_local(&m, x0, y1);
+    }
+}
+
+// See r3d.h. With a translation-only transform (print with x, y and no
+// scale, the usual case) the corners are whole pixels plus the translation,
+// and to_v16((x << 16) + tx) == x + ((tx + 0.5) >> 16) exactly, so each
+// glyph costs four additions, four clamps and eight register writes.
+LNDS_HOT(r3d_draw_gquads) void r3d_draw_gquads(const r3d_texture_t *tex, const r3d_gquad_t *q, int n,
+                     const r3d_affine_t *local)
+{
+    if (tex->name == 0 || n <= 0)
+        return;
+    if (!begin_draw(n, n * 4))
+        return;
+    bind(tex->name);
+
+    r3d_affine_t m;
+    if (local != NULL)
+        r3d_affine_mul(&m, cur(), local);
+    else
+        m = *cur();
+
+    r3d_hw_begin_quads();
+    if (m.a == LNDS_FIX16_ONE && m.d == LNDS_FIX16_ONE && m.b == 0 && m.c == 0 && !r3d_cv_on)
+    {
+        int32_t bx = (int32_t)(((int64_t)m.tx + LNDS_FIX16_HALF) >> 16);
+        int32_t by = (int32_t)(((int64_t)m.ty + LNDS_FIX16_HALF) >> 16);
+        for (int i = 0; i < n; i++)
+        {
+            const r3d_gquad_t *g = &q[i];
+            int16_t x0 = clamp16(g->x0 + bx), x1 = clamp16(g->x1 + bx);
+            int16_t y0 = clamp16(g->y0 + by), y1 = clamp16(g->y1 + by);
+            r3d_hw_gx_texcoord(g->u0, g->v0);
+            if (i == 0)
+                r3d_hw_vertex_z(x0, y0, (int16_t)depth);    // the draw's depth
+            else
+                r3d_hw_gx_vertex(x0, y0);
+            r3d_hw_gx_texcoord(g->u1, g->v0);
+            r3d_hw_gx_vertex(x1, y0);
+            r3d_hw_gx_texcoord(g->u1, g->v1);
+            r3d_hw_gx_vertex(x1, y1);
+            r3d_hw_gx_texcoord(g->u0, g->v1);
+            r3d_hw_gx_vertex(x0, y1);
+        }
+        vfirst = false;
+    }
+    else
+    {
+        gquads_general(&m, q, n);
     }
     r3d_hw_end();
     end_draw();

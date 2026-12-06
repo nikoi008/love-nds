@@ -7,7 +7,7 @@ import re
 
 from PIL import Image
 
-from . import audio, dfnt, dtex, ndsrom
+from . import audio, dfnt, dtex, inlinec, ndsrom
 
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp", ".tga"}
 FONT_EXT = {".ttf", ".otf"}
@@ -164,6 +164,7 @@ class Report:
         self.warnings = []
         self.vram = 0
         self.has_audio = False
+        self.cblocks = []           # inline C (inlinec.Block) from the Lua files
 
     def add(self, s):
         self.lines.append(s)
@@ -197,6 +198,7 @@ def stage(game_dir, cfg=None, report=None):
             ext = os.path.splitext(name)[1].lower()
             keep = True
             if ext == ".lua":
+                data = stage_inline_c(rel, data, report)
                 lua_sources.append(data.decode("utf-8", errors="replace"))
             elif ext in TEXT_EXT:
                 text_sources.append(data.decode("utf-8", errors="ignore"))
@@ -229,6 +231,12 @@ def stage(game_dir, cfg=None, report=None):
                             "convert it to ogg/wav, it is copied as-is" % rel)
             if keep:
                 files[rel] = data
+
+    if report.cblocks:
+        try:
+            inlinec.generate(report.cblocks)        # reports bad exports before compiling
+        except inlinec.InlineCError as e:
+            raise SystemExit("error: %s" % e)
 
     stage_audio(game_dir, cfg, audio_found, lua_sources, files, report)
 
@@ -263,6 +271,22 @@ def stage(game_dir, cfg=None, report=None):
         if path not in fonts_found:
             report.warn("code uses font %s, which is not in the project" % path)
     return files
+
+
+def stage_inline_c(rel, data, report):
+    """Cuts --[[C blocks out of a Lua file (docs/inline-c.md); they are
+    compiled into the runtime instead of being shipped as text."""
+    if b"[C" not in data:
+        return data
+    # latin-1 maps bytes 1:1, so everything outside the blocks is kept exactly
+    lua, blocks = inlinec.extract(rel, data.decode("latin-1"))
+    if not blocks:
+        return data
+    for b in blocks:
+        b.code = b.code.encode("latin-1").decode("utf-8", errors="replace")
+        report.add("c     %-36s line %d: C for module c.%s" % (rel, b.line - 1, b.module))
+    report.cblocks += blocks
+    return lua.encode("latin-1")
 
 
 def stage_audio(game_dir, cfg, found, lua_sources, files, report):
@@ -328,6 +352,15 @@ def build(game_dir, runtime_rom, out_path, cfg=None, stage_dir=None):
     files = stage(game_dir, cfg, report)
     if stage_dir:
         write_tree(files, stage_dir)
+    if report.cblocks:
+        lovends_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        try:
+            runtime_rom = inlinec.build_runtime(lovends_dir, game_dir, report.cblocks, report)
+        except inlinec.InlineCError as e:
+            for line in report.lines:
+                print(line)
+            raise SystemExit("error: %s" % e)
+        report.add("c     runtime with the inline C: %s" % runtime_rom)
     with open(runtime_rom, "rb") as f:
         rom = ndsrom.Rom.parse(f.read())
     banner = make_banner(game_dir, cfg)

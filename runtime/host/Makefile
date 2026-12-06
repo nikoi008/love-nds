@@ -2,6 +2,9 @@
 #
 #   make            -> build/lnds-host (AddressSanitizer + UBSan)
 #   make SAN=       -> without sanitizers
+#   make CMOD_DIR=d BIN=build/lnds-host-c
+#                   -> also link a game's inline C (the .c files lovends
+#                      wrote to d with `lovends stage --c-out d`)
 #
 # Compiles the portable runtime (source/ minus *_ds.c and main.c) with the
 # same Lua configuration as the DS build, plus the host replacements in
@@ -13,6 +16,8 @@ OPT     ?= -O1 -g
 
 SRC     := ../source
 BUILD   := build
+BIN     ?= $(BUILD)/lnds-host
+CMOD_DIR ?=
 
 PORTABLE := $(filter-out %_ds.c,$(wildcard $(SRC)/core/*.c $(SRC)/gfx/*.c \
             $(SRC)/input/*.c $(SRC)/lnds/*.c $(SRC)/fs/*.c $(SRC)/audio/*.c))
@@ -27,6 +32,7 @@ OBJS    := $(patsubst $(SRC)/%.c,$(BUILD)/src/%.o,$(PORTABLE) $(LUA)) \
            $(patsubst %.c,$(BUILD)/host/%.o,$(HOST)) \
            $(patsubst ../arm7/%.c,$(BUILD)/arm7/%.o,$(ARM7)) \
            $(patsubst ../vendor/wavpack/%.c,$(BUILD)/wavpack/%.o,$(WAVPACK))
+CMOD_OBJS := $(if $(CMOD_DIR),$(patsubst $(CMOD_DIR)/%.c,$(BUILD)/cmod/%.o,$(wildcard $(CMOD_DIR)/*.c)))
 
 DEFINES := -DLNDS_HOST -DLUA_32BITS=1 -DLNDS_LUA51_TOSTRING -DLUA_USE_POSIX
 CFLAGS  := -std=gnu11 $(OPT) -Wall -Wextra $(SAN) $(DEFINES) \
@@ -36,9 +42,9 @@ LDLIBS  := -lpng -lz -lm
 
 .PHONY: all clean
 
-all: $(BUILD)/lnds-host
+all: $(BIN)
 
-$(BUILD)/lnds-host: $(OBJS)
+$(BIN): $(OBJS) $(CMOD_OBJS)
 	$(CC) $(CFLAGS) -o $@ $^ $(LDLIBS)
 
 # Same symbols as BlocksDS' bin2c generates for prelude/*.bin (name_bin,
@@ -64,6 +70,11 @@ $(BUILD)/host/%.o: %.c
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 $(BUILD)/arm7/%.o: ../arm7/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+# A game's inline C: built like on the DS, at the runtime's warning level.
+$(BUILD)/cmod/%.o: $(CMOD_DIR)/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c -o $@ $<
 

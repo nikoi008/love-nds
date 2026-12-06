@@ -8,6 +8,7 @@
 # 2. runs the lovends unit tests (texture/font converters, ROM writer),
 # 3. packages tests/api with lovends (staging only) and runs the API suite,
 #    then the audio suite (needs ffmpeg for the music scenarios),
+#    and the inline C test (tests/inlinec, linked into a second host binary),
 # 4. runs every example for a few seconds, with a restart/leak check.
 #
 # The DS build itself is checked by tools/dscheck.sh (headers + symbols) and
@@ -41,6 +42,16 @@ if cc -O2 -std=gnu11 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-re
     [ "${PIPESTATUS[0]}" = 0 ] || fail=1
 else
     cat "$WORK/test_fixconv.err"; fail=1
+fi
+
+step "math.sin / math.cos: integer sinf/cosf vs libm (tests/c)"
+if cc -O2 -std=gnu11 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+      -I "$ROOT/runtime/source" "$ROOT/tests/c/test_fsincos.c" "$ROOT/runtime/source/core/fsincos.arm.c" \
+      -lm -o "$WORK/test_fsincos" 2> "$WORK/test_fsincos.err"; then
+    "$WORK/test_fsincos" | sed 's/^/   /'
+    [ "${PIPESTATUS[0]}" = 0 ] || fail=1
+else
+    cat "$WORK/test_fsincos.err"; fail=1
 fi
 
 stage() {   # stage <game dir> <out dir>
@@ -85,6 +96,24 @@ if stage "$ROOT/tests/errhandler" "$WORK/errh"; then
     fi
 else
     fail=1
+fi
+
+step "inline C (tests/inlinec: --[[C blocks compiled into a second host runtime)"
+rm -rf "$WORK/inlinec" "$WORK/inlinec-c"
+if python3 "$ROOT/tools/lovends/lovends.py" stage "$ROOT/tests/inlinec" "$WORK/inlinec" \
+       --c-out "$WORK/inlinec-c" > "$WORK/inlinec.log" 2>&1 &&
+   make -C "$ROOT/runtime/host" BUILD="$BUILD" CMOD_DIR="$WORK/inlinec-c" BIN="$BUILD/lnds-host-c" \
+       -j"$(nproc 2>/dev/null || echo 2)" -s > "$WORK/inlinec-build.log" 2>&1; then
+    grep -E "error|warning" "$WORK/inlinec-build.log" && fail=1
+    "$BUILD/lnds-host-c" -n 10 "$WORK/inlinec" > "$WORK/inlinec.out" 2>&1
+    rc=$?
+    if [ $rc = 0 ] && grep -q "inline C: all checks passed" "$WORK/inlinec.out"; then
+        echo "   ok: C functions called from Lua, results match the Lua versions"
+    else
+        echo "   FAILED (exit $rc):"; tail -15 "$WORK/inlinec.out"; fail=1
+    fi
+else
+    cat "$WORK/inlinec.log" "$WORK/inlinec-build.log" 2>/dev/null | tail -20; fail=1
 fi
 
 step "examples"

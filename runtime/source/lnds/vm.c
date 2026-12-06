@@ -15,6 +15,11 @@
 #include "lnds/vm.h"
 
 static lua_State *L;
+
+// The game's inline C modules (lnds/inlinec.h). Only defined when lovends
+// built this runtime with a game's --[[C blocks; otherwise this weak
+// reference is NULL.
+extern void lnds_open_cmods(lua_State *Ls) __attribute__((weak));
 static int frame_ref = LUA_NOREF;
 
 // love.errorhandler support: the loop function it returned (registry ref),
@@ -192,6 +197,8 @@ lnds_vm_status_t lnds_vm_boot(void)
 
     luaL_openlibs(L);
     open_love();
+    if (lnds_open_cmods != NULL)
+        lnds_open_cmods(L);
 
     if (luaL_loadbufferx(L, (const char *)boot_bin, boot_bin_size, "=boot", "t") != LUA_OK)
     {

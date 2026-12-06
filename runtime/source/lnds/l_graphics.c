@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "audio/audio.h"
+#include "core/hot.h"
 #include "core/log.h"
 #include "core/fixconv.h"
 #include "gfx/r3d.h"
@@ -145,10 +146,38 @@ void lnds_gfx_set_font_ref(lua_State *L, int ref)
 }
 
 // Reads (r, g, b [, a]) or ({r, g, b [, a]}) starting at `idx`.
-static void read_color(lua_State *L, int idx, lua_Number out[4])
+LNDS_HOT(read_color) static void read_color(lua_State *L, int idx, lua_Number out[4])
 {
-    if (lua_istable(L, idx))
+    // Common case first: three or four numbers, read in one API call.
+    lua_LndsNumber v[4];
+    unsigned isint;
+    int stop;
+    int k = lua_lnds_tonumbers(L, idx, 4, v, &isint, &stop);
+    if (k >= 3)
     {
+        for (int i = 0; i < k; i++)
+            out[i] = ((isint >> i) & 1) ? (lua_Number)v[i].i : v[i].n;
+        if (k == 3)
+            out[3] = luaL_optnumber(L, idx + 3, 1);
+        return;
+    }
+    if (k == 0 && stop == LUA_TTABLE)
+    {
+        // {r, g, b [, a]}: the four fields pushed, then read in one call.
+        int base = lua_gettop(L);
+        for (int i = 1; i <= 4; i++)
+            lua_rawgeti(L, idx, i);
+        k = lua_lnds_tonumbers(L, base + 1, 4, v, &isint, &stop);
+        if (k == 4 || (k == 3 && stop == LUA_TNIL))
+        {
+            for (int i = 0; i < k; i++)
+                out[i] = ((isint >> i) & 1) ? (lua_Number)v[i].i : v[i].n;
+            if (k == 3)
+                out[3] = 1;
+            lua_settop(L, base);
+            return;
+        }
+        lua_settop(L, base);        // strings or errors: field by field
         for (int i = 0; i < 4; i++)
         {
             lua_rawgeti(L, idx, i + 1);
@@ -172,7 +201,7 @@ static int push4(lua_State *L, const lua_Number c[4])
 
 // --- colour ------------------------------------------------------------------
 
-static int l_setColor(lua_State *L)
+LNDS_HOT(l_setColor) static int l_setColor(lua_State *L)
 {
     read_color(L, 1, gs.color);
     apply_color();
@@ -220,17 +249,36 @@ static int l_clear(lua_State *L)
 
 // --- primitives --------------------------------------------------------------
 
-static bool check_fill(lua_State *L, int idx)
+// The interned "fill" and "line" strings of this lua_State (kept alive by a
+// registry reference): Lua has one copy of each short string, so a mode
+// passed as "fill" is this exact pointer and no string compare is needed.
+static const char *fill_str, *line_str;
+
+static const char *intern_forever(lua_State *L, const char *s)
 {
+    lua_pushstring(L, s);
+    const char *p = lua_tostring(L, -1);
+    luaL_ref(L, LUA_REGISTRYINDEX);
+    return p;
+}
+
+LNDS_HOT(check_fill) static bool check_fill(lua_State *L, int idx)
+{
+    const char *s = lua_tolstring(L, idx, NULL);
+    if (s == fill_str)
+        return true;
+    if (s == line_str)
+        return false;
     static const char *const modes[] = { "fill", "line", NULL };
     return luaL_checkoption(L, idx, NULL, modes) == 0;
 }
 
-static int l_rectangle(lua_State *L)
+LNDS_HOT(l_rectangle) static int l_rectangle(lua_State *L)
 {
     bool fill = check_fill(L, 1);
-    lnds_fix16 x = lnds_checkfix(L, 2), y = lnds_checkfix(L, 3);
-    lnds_fix16 w = lnds_checkfix(L, 4), h = lnds_checkfix(L, 5);
+    lnds_fix16 r[4];
+    lnds_checkfixn(L, 2, 4, r);
+    lnds_fix16 x = r[0], y = r[1], w = r[2], h = r[3];
     mark_draw();
     if (!lua_isnoneornil(L, 6))
     {
@@ -250,8 +298,9 @@ static int l_rectangle(lua_State *L)
 static int l_circle(lua_State *L)
 {
     bool fill = check_fill(L, 1);
-    lnds_fix16 x = lnds_checkfix(L, 2), y = lnds_checkfix(L, 3);
-    lnds_fix16 r = lnds_checkfix(L, 4);
+    lnds_fix16 a[3];
+    lnds_checkfixn(L, 2, 3, a);
+    lnds_fix16 x = a[0], y = a[1], r = a[2];
     int seg = (int)luaL_optinteger(L, 5, 0);
     mark_draw();
     if (fill)
@@ -264,8 +313,9 @@ static int l_circle(lua_State *L)
 static int l_ellipse(lua_State *L)
 {
     bool fill = check_fill(L, 1);
-    lnds_fix16 x = lnds_checkfix(L, 2), y = lnds_checkfix(L, 3);
-    lnds_fix16 rx = lnds_checkfix(L, 4), ry = lnds_checkfix(L, 5);
+    lnds_fix16 a[4];
+    lnds_checkfixn(L, 2, 4, a);
+    lnds_fix16 x = a[0], y = a[1], rx = a[2], ry = a[3];
     int seg = (int)luaL_optinteger(L, 6, 0);
     mark_draw();
     if (fill)
@@ -1006,6 +1056,8 @@ void lnds_open_graphics(lua_State *L)
     drew_this_frame = false;
     apply_all();
 
+    fill_str = intern_forever(L, "fill");
+    line_str = intern_forever(L, "line");
     lnds_register(L, "graphics", fns, unsupported);
     lua_getfield(L, -1, "graphics");
     lnds_image_register(L);

@@ -49,6 +49,7 @@ typedef struct
     int fallback;               // glyph drawn for missing codepoints, -1 = none
     int height, ascent, descent;    // descent: pixels below the baseline (> 0)
     int size;
+    uint32_t serial;            // unique per loaded font (text cache key)
     lua_Number line_height;
     bool image_font;
     bool released;
@@ -73,7 +74,45 @@ static lua_Number seg_color[MAX_SEGS][4];
 static int ncps, nsegs;
 static line_t lines[MAX_LINES];
 static int nlines;
-static r3d_tquad_t qbuf[QBATCH];
+static r3d_gquad_t qbuf[QBATCH];
+static uint32_t font_serial;    // last font serial handed out (never reset)
+
+// Text cache. A plain string drawn with print/printf is usually drawn again
+// next frame with the same font and arguments, so its laid-out glyph quads
+// are kept: a hit skips the UTF-8 decoding, glyph lookups and layout and
+// only transforms and submits the quads (exactly the draw calls a miss
+// makes). 4-way set-associative (least recently used way replaced), the set
+// chosen by the address of the Lua string's bytes (Lua interns short
+// strings, so the same text drawn every frame has the same address); the
+// key also holds a copy of the bytes, so a different string at a reused
+// address is a miss, never a wrong hit. Fonts are matched by serial number,
+// so a font that was collected can never match either. Colour runs
+// (coloredtext tables) are not cached.
+#define TC_WAYS         4
+#define TC_SETS         16
+#define TC_SLOTS        (TC_WAYS * TC_SETS)
+#define TC_MAX_QUADS    512                 // longest text that is cached
+#define TC_BUDGET       (16 * 1024)         // bytes of cached quads + text
+
+typedef struct
+{
+    r3d_gquad_t *q;             // the quads, then the text's bytes (malloc)
+    char *text;                 // the copy of the text (inside q's block)
+    const char *sptr;           // the Lua string's bytes when it was cached
+    size_t len;
+    size_t bytes;               // size of the allocation
+    uint32_t serial;            // font
+    lua_Number line_height;     // font's line height then
+    lua_Number limit;           // printf wrap limit (0 for print)
+    int nq;
+    uint32_t used;              // tc_tick at the last use (LRU)
+    uint8_t kind;               // 1 print, 2 printf; 0 = slot empty
+    uint8_t align;              // printf alignment
+} tcache_t;
+
+static tcache_t tcache[TC_SLOTS];
+static size_t tc_bytes;
+static uint32_t tc_tick;
 
 int lnds_font_count(void)
 {
@@ -230,6 +269,7 @@ static font_t *new_font_udata(lua_State *L)
 {
     font_t *f = (font_t *)lua_newuserdatauv(L, sizeof(font_t), 0);
     memset(f, 0, sizeof(*f));
+    f->serial = ++font_serial;
     f->released = true;         // until loaded
     luaL_setmetatable(L, FONT_TNAME);
     lnds_gfx_default_filter(&f->filter_min, &f->filter_mag);
@@ -796,20 +836,30 @@ static void add_string(lua_State *L, const char *s, size_t len, int seg)
     }
 }
 
-// Read a string, a number or a coloredtext table {color1, string1, ...}.
-static void read_text(lua_State *L, int idx)
+// Decode a plain string (one colour run).
+static void read_plain(lua_State *L, const char *s, size_t len)
 {
     ncps = 0;
     nsegs = 1;
     for (int k = 0; k < 4; k++)
         seg_color[0][k] = 1;
+    add_string(L, s, len, 0);
+}
+
+// Read a string, a number or a coloredtext table {color1, string1, ...}.
+static void read_text(lua_State *L, int idx)
+{
     if (!lua_istable(L, idx))
     {
         size_t len;
         const char *s = luaL_checklstring(L, idx, &len);
-        add_string(L, s, len, 0);
+        read_plain(L, s, len);
         return;
     }
+    ncps = 0;
+    nsegs = 1;
+    for (int k = 0; k < 4; k++)
+        seg_color[0][k] = 1;
     int n = (int)luaL_len(L, idx);
     for (int i = 1; i <= n; i += 2)
     {
@@ -953,17 +1003,38 @@ typedef struct
 {
     const font_t *f;
     const r3d_affine_t *m;
+    r3d_gquad_t *buf;           // qbuf (drawn in batches) or a text cache entry
     int nq;
     int seg;                    // colour run of the queued quads
+    bool batch;                 // buf is qbuf: draw every QBATCH quads
+    bool tinted;                // the hardware colour is a colour run's tint
 } emit_t;
 
+// Draw the queued quads. Colour run 0 uses the current colour, which is
+// the hardware colour whenever no binding is running (every change of the
+// colour or blend mode applies it), so it is only set again after a
+// tinted run.
 static void flush(emit_t *e)
 {
     if (e->nq == 0)
         return;
-    lnds_gfx_tint(e->seg == 0 ? NULL : seg_color[e->seg]);
-    r3d_draw_tquads(&e->f->tex, qbuf, e->nq, e->m);
+    if (e->seg != 0)
+    {
+        lnds_gfx_tint(seg_color[e->seg]);
+        e->tinted = true;
+    }
+    else if (e->tinted)
+    {
+        lnds_gfx_tint(NULL);
+        e->tinted = false;
+    }
+    r3d_draw_gquads(&e->f->tex, e->buf, e->nq, e->m);
     e->nq = 0;
+}
+
+static inline int16_t sat16(int v)
+{
+    return (int16_t)(v < -32768 ? -32768 : (v > 32767 ? 32767 : v));
 }
 
 static void emit_line(emit_t *e, const line_t *ln, int x0, int y, lua_Number extra)
@@ -985,16 +1056,17 @@ static void emit_line(emit_t *e, const line_t *ln, int x0, int y, lua_Number ext
             continue;
         if (g->w > 0 && g->h > 0)
         {
-            if (cseg[i] != e->seg || e->nq == QBATCH)
+            if (e->batch && (cseg[i] != e->seg || e->nq == QBATCH))
             {
                 flush(e);
                 e->seg = cseg[i];
             }
-            r3d_tquad_t *q = &qbuf[e->nq++];
-            q->x = (lnds_fix16)(dx + g->ox) * LNDS_FIX16_ONE;
-            q->y = (lnds_fix16)(y + g->oy) * LNDS_FIX16_ONE;
-            q->w = (lnds_fix16)g->w * LNDS_FIX16_ONE;
-            q->h = (lnds_fix16)g->h * LNDS_FIX16_ONE;
+            r3d_gquad_t *q = &e->buf[e->nq++];
+            int qx = dx + g->ox, qy = y + g->oy;
+            q->x0 = sat16(qx);
+            q->y0 = sat16(qy);
+            q->x1 = sat16(qx + g->w);
+            q->y1 = sat16(qy + g->h);
             q->u0 = (int16_t)(g->x * 16);
             q->v0 = (int16_t)(g->y * 16);
             q->u1 = (int16_t)((g->x + g->w) * 16);
@@ -1006,76 +1078,21 @@ static void emit_line(emit_t *e, const line_t *ln, int x0, int y, lua_Number ext
     }
 }
 
-// The current font (creating the default font if none is set).
-static font_t *current_font(lua_State *L)
+// Lines laid out by layout_plain, one line height apart (print).
+static void emit_print(emit_t *e)
 {
-    int ref = lnds_gfx_font_ref();
-    if (ref == LUA_NOREF)
-    {
-        if (default_ref == LUA_NOREF)
-        {
-            push_default_font(L, DEFAULT_SIZE);
-            default_ref = luaL_ref(L, LUA_REGISTRYINDEX);
-        }
-        lua_rawgeti(L, LUA_REGISTRYINDEX, default_ref);
-        lnds_gfx_set_font_ref(L, luaL_ref(L, LUA_REGISTRYINDEX));
-        ref = lnds_gfx_font_ref();
-    }
-    lua_rawgeti(L, LUA_REGISTRYINDEX, ref);
-    font_t *f = check_font(L, -1);
-    lua_pop(L, 1);              // the registry keeps it alive
-    return f;
-}
-
-// print(text, [font,] x, y, r, sx, sy, ox, oy, kx, ky)
-static int l_print(lua_State *L)
-{
-    font_t *f = test_font(L, 2);
-    int a = 2;
-    if (f != NULL)
-        a = 3;
-    else
-        f = current_font(L);
-    read_text(L, 1);
-    r3d_affine_t m;
-    lnds_read_transform(L, a, a + 2, &m);
-    layout_plain(L, f);
-    lnds_gfx_mark_draw();
-
-    emit_t e = { f, &m, 0, 0 };
-    int dy = 0, step = line_advance(f);
+    int dy = 0, step = line_advance(e->f);
     for (int i = 0; i < nlines; i++)
     {
-        emit_line(&e, &lines[i], 0, dy, 0);
+        emit_line(e, &lines[i], 0, dy, 0);
         dy += step;
     }
-    flush(&e);
-    lnds_gfx_tint(NULL);
-    return 0;
 }
 
-static const char *const align_names[] = { "left", "center", "right", "justify", NULL };
-
-// printf(text, [font,] x, y, limit, align, r, sx, sy, ox, oy, kx, ky)
-static int l_printf(lua_State *L)
+// Lines laid out by layout_wrap, aligned within `limit` (printf).
+static void emit_printf(emit_t *e, lua_Number limit, int align)
 {
-    font_t *f = test_font(L, 2);
-    int a = 2;
-    if (f != NULL)
-        a = 3;
-    else
-        f = current_font(L);
-    read_text(L, 1);
-    lua_Number limit = luaL_checknumber(L, a + 2);
-    if (limit < 0)
-        return luaL_error(L, "Horizontal wrap limit cannot be negative.");
-    int align = luaL_checkoption(L, a + 3, "left", align_names);
-    r3d_affine_t m;
-    lnds_read_transform(L, a, a + 4, &m);
-    layout_wrap(L, f, limit);
-    lnds_gfx_mark_draw();
-
-    emit_t e = { f, &m, 0, 0 };
+    const font_t *f = e->f;
     lua_Number y = 0, step = f->height * f->line_height;
     for (int i = 0; i < nlines; i++)
     {
@@ -1097,11 +1114,260 @@ static int l_printf(lua_State *L)
             }
             default: break;
         }
-        emit_line(&e, ln, x0, (int)lnds_floor_num(y), extra);
+        emit_line(e, ln, x0, (int)lnds_floor_num(y), extra);
         y += step;
     }
-    flush(&e);
-    lnds_gfx_tint(NULL);
+}
+
+// --- text cache (see tcache_t) ----------------------------------------------------------
+
+static bool num_same(lua_Number a, lua_Number b)
+{
+    return memcmp(&a, &b, sizeof(a)) == 0;      // bits, no soft-float compare
+}
+
+// The first way of the set for the string at s.
+static tcache_t *tc_set(const char *s, size_t len)
+{
+    uintptr_t p = (uintptr_t)s;
+    return &tcache[(((p >> 3) ^ (p >> 9) ^ len) & (TC_SETS - 1)) * TC_WAYS];
+}
+
+static void tc_free(tcache_t *t)
+{
+    if (t->q != NULL)
+    {
+        free(t->q);
+        tc_bytes -= t->bytes;
+    }
+    memset(t, 0, sizeof(*t));
+}
+
+static void tc_clear(void)
+{
+    for (int i = 0; i < TC_SLOTS; i++)
+        tc_free(&tcache[i]);
+    tc_bytes = 0;
+}
+
+static tcache_t *tc_find(const font_t *f, int kind, const char *s, size_t len,
+                         lua_Number limit, int align)
+{
+    tcache_t *t = tc_set(s, len);
+    for (int w = 0; w < TC_WAYS; w++, t++)
+    {
+        if (t->sptr == s && t->kind == kind && t->len == len && t->serial == f->serial &&
+            t->align == align && num_same(t->line_height, f->line_height) &&
+            num_same(t->limit, limit) && memcmp(t->text, s, len) == 0)
+        {
+            t->used = ++tc_tick;
+            return t;
+        }
+    }
+    return NULL;
+}
+
+// A new (still invalid: kind 0) entry with room for the ncps decoded
+// codepoints' quads, or NULL if the text is not cached. Called after the
+// layout, which is the last step that can raise an error.
+static tcache_t *tc_new(const font_t *f, const char *s, size_t len, lua_Number limit,
+                        int align)
+{
+    if (ncps == 0 || ncps > TC_MAX_QUADS)
+        return NULL;
+    size_t bytes = (size_t)ncps * sizeof(r3d_gquad_t) + len;
+    tcache_t *set = tc_set(s, len), *t = set;
+    for (int w = 1; w < TC_WAYS && t->kind != 0; w++)
+    {
+        if (set[w].kind == 0 || set[w].used < t->used)
+            t = &set[w];                    // an empty way, else the oldest
+    }
+    tc_free(t);
+    if (tc_bytes + bytes > TC_BUDGET)
+        tc_clear();
+    r3d_gquad_t *q = (r3d_gquad_t *)malloc(bytes);
+    if (q == NULL)
+        return NULL;
+    t->q = q;
+    t->text = (char *)(q + ncps);
+    memcpy(t->text, s, len);
+    t->bytes = bytes;
+    tc_bytes += bytes;
+    t->sptr = s;
+    t->len = len;
+    t->serial = f->serial;
+    t->line_height = f->line_height;
+    t->limit = limit;
+    t->align = (uint8_t)align;
+    t->used = ++tc_tick;
+    return t;
+}
+
+// The same draw calls as the batched path: QBATCH quads per call.
+static void tc_draw(const font_t *f, const tcache_t *t, const r3d_affine_t *m)
+{
+    for (int i = 0; i < t->nq; i += QBATCH)
+    {
+        int n = t->nq - i < QBATCH ? t->nq - i : QBATCH;
+        r3d_draw_gquads(&f->tex, t->q + i, n, m);
+    }
+}
+
+// Emit the laid-out text: into a new cache entry and draw it from there,
+// or (colour runs, long text, no memory) in batches.
+static void emit_text(emit_t *e, int kind, const char *s, size_t len, lua_Number limit,
+                      int align)
+{
+    tcache_t *t = s != NULL ? tc_new(e->f, s, len, limit, align) : NULL;
+    if (t != NULL)
+    {
+        e->buf = t->q;
+        e->batch = false;
+    }
+    if (kind == 1)
+        emit_print(e);
+    else
+        emit_printf(e, limit, align);
+    if (t != NULL)
+    {
+        t->nq = e->nq;
+        t->kind = (uint8_t)kind;
+        tc_draw(e->f, t, e->m);
+        return;
+    }
+    flush(e);
+    if (e->tinted)
+        lnds_gfx_tint(NULL);
+}
+
+// The current font (creating the default font if none is set).
+static font_t *current_font(lua_State *L)
+{
+    int ref = lnds_gfx_font_ref();
+    if (ref == LUA_NOREF)
+    {
+        if (default_ref == LUA_NOREF)
+        {
+            push_default_font(L, DEFAULT_SIZE);
+            default_ref = luaL_ref(L, LUA_REGISTRYINDEX);
+        }
+        lua_rawgeti(L, LUA_REGISTRYINDEX, default_ref);
+        lnds_gfx_set_font_ref(L, luaL_ref(L, LUA_REGISTRYINDEX));
+        ref = lnds_gfx_font_ref();
+    }
+    // Only Fonts are stored under this reference (setFont checks), so the
+    // metatable is not looked up again on every print.
+    lua_rawgeti(L, LUA_REGISTRYINDEX, ref);
+    font_t *f = (font_t *)lua_touserdata(L, -1);
+    if (f == NULL)
+        f = check_font(L, -1);
+    else if (f->released)
+        luaL_error(L, "Cannot use object after it has been released.");
+    lua_pop(L, 1);              // the registry keeps it alive
+    return f;
+}
+
+// print(text, [font,] x, y, r, sx, sy, ox, oy, kx, ky)
+static int l_print(lua_State *L)
+{
+    font_t *f = test_font(L, 2);
+    int a = 2;
+    if (f != NULL)
+        a = 3;
+    else
+        f = current_font(L);
+    const char *s = NULL;
+    size_t len = 0;
+    if (!lua_istable(L, 1))
+        s = luaL_checklstring(L, 1, &len);
+    r3d_affine_t m;
+    if (s != NULL)
+    {
+        const tcache_t *t = tc_find(f, 1, s, len, 0, 0);
+        if (t != NULL)
+        {
+            lnds_read_transform(L, a, a + 2, &m);
+            lnds_gfx_mark_draw();
+            tc_draw(f, t, &m);
+            return 0;
+        }
+        read_plain(L, s, len);
+    }
+    else
+    {
+        read_text(L, 1);
+    }
+    lnds_read_transform(L, a, a + 2, &m);
+    layout_plain(L, f);
+    lnds_gfx_mark_draw();
+
+    emit_t e = { f, &m, qbuf, 0, 0, true, false };
+    emit_text(&e, 1, s, len, 0, 0);
+    return 0;
+}
+
+static const char *const align_names[] = { "left", "center", "right", "justify", NULL };
+
+// The alignment at idx if it is absent or valid, else -1 (no error).
+static int peek_align(lua_State *L, int idx)
+{
+    if (lua_isnoneornil(L, idx))
+        return 0;
+    if (lua_type(L, idx) != LUA_TSTRING)
+        return -1;
+    const char *s = lua_tostring(L, idx);
+    for (int i = 0; align_names[i] != NULL; i++)
+    {
+        if (strcmp(s, align_names[i]) == 0)
+            return i;
+    }
+    return -1;
+}
+
+// printf(text, [font,] x, y, limit, align, r, sx, sy, ox, oy, kx, ky)
+static int l_printf(lua_State *L)
+{
+    font_t *f = test_font(L, 2);
+    int a = 2;
+    if (f != NULL)
+        a = 3;
+    else
+        f = current_font(L);
+    const char *s = NULL;
+    size_t len = 0;
+    r3d_affine_t m;
+    if (!lua_istable(L, 1))
+    {
+        s = luaL_checklstring(L, 1, &len);
+        // Look the text up only if limit and align are valid; otherwise the
+        // checks below raise the same errors as without the cache.
+        int isnum;
+        lua_Number lim = lua_tonumberx(L, a + 2, &isnum);
+        int al = isnum && lim >= 0 ? peek_align(L, a + 3) : -1;
+        const tcache_t *t = al >= 0 ? tc_find(f, 2, s, len, lim, al) : NULL;
+        if (t != NULL)
+        {
+            lnds_read_transform(L, a, a + 4, &m);
+            lnds_gfx_mark_draw();
+            tc_draw(f, t, &m);
+            return 0;
+        }
+        read_plain(L, s, len);
+    }
+    else
+    {
+        read_text(L, 1);
+    }
+    lua_Number limit = luaL_checknumber(L, a + 2);
+    if (limit < 0)
+        return luaL_error(L, "Horizontal wrap limit cannot be negative.");
+    int align = luaL_checkoption(L, a + 3, "left", align_names);
+    lnds_read_transform(L, a, a + 4, &m);
+    layout_wrap(L, f, limit);
+    lnds_gfx_mark_draw();
+
+    emit_t e = { f, &m, qbuf, 0, 0, true, false };
+    emit_text(&e, 2, s, len, limit, align);
     return 0;
 }
 
@@ -1252,6 +1518,7 @@ void lnds_font_register(lua_State *L)
 {
     live_fonts = 0;
     default_ref = LUA_NOREF;        // refs of a previous lua_State are gone
+    tc_clear();
     static const char *const parents[] = { NULL };
     lnds_new_class(L, FONT_TNAME, font_methods, parents);
     lnds_register_unsupported(L, "Font:", font_unsupported);

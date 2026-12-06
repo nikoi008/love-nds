@@ -15,6 +15,13 @@
 // Wait for the next vertical blank (DS: swiWaitForVBlank).
 void lnds_plat_wait_vblank(void);
 
+// Wait until the frame just handed to the 3D engine (r3d_end_frame) is on
+// screen: usually the next vblank, one later when the geometry engine was
+// still busy then, none when that vblank has already started. Returns early
+// in the vblank in which it appeared. `empty` = the frame has no polygons.
+// Otherwise like lnds_plat_wait_vblank.
+void lnds_plat_wait_frame_shown(bool empty);
+
 // Whether closing the lid puts the DS to sleep (libnds does this by itself;
 // DS: enableSleep / disableSleep). Enabled by default.
 void lnds_plat_set_sleep_enabled(bool enabled);

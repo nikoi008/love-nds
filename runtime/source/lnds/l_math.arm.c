@@ -18,6 +18,8 @@
 #include <string.h>
 #include <time.h>
 
+#include "core/fsincos.h"
+#include "core/hot.h"
 #include "lnds/lbind.h"
 
 #define RNG_TNAME   "RandomGenerator"
@@ -633,8 +635,43 @@ static const char *const math_unsupported[] = {
     "newBezierCurve", "newTransform", "compress", "decompress", NULL
 };
 
+// Lua's math.sin / math.cos: integer-arithmetic versions of sinf / cosf
+// (core/fsincos.h; ~1e-8 from the exact value, libm's soft-float sinf costs
+// ~30 us per call on the DS).
+#if defined(LUA_FLOAT_TYPE) && LUA_FLOAT_TYPE == LUA_FLOAT_FLOAT
+LNDS_HOT(lua_math_sin) static int lua_math_sin(lua_State *L)
+{
+    lua_pushnumber(L, lnds_sinf(luaL_checknumber(L, 1)));
+    return 1;
+}
+
+LNDS_HOT(lua_math_cos) static int lua_math_cos(lua_State *L)
+{
+    lua_pushnumber(L, lnds_cosf(luaL_checknumber(L, 1)));
+    return 1;
+}
+
+static void replace_lua_trig(lua_State *L)
+{
+    if (lua_getglobal(L, "math") == LUA_TTABLE)
+    {
+        lua_pushcfunction(L, lua_math_sin);
+        lua_setfield(L, -2, "sin");
+        lua_pushcfunction(L, lua_math_cos);
+        lua_setfield(L, -2, "cos");
+    }
+    lua_pop(L, 1);
+}
+#else
+static void replace_lua_trig(lua_State *L)
+{
+    (void)L;                    // double numbers: keep libm's
+}
+#endif
+
 void lnds_open_math(lua_State *L)
 {
+    replace_lua_trig(L);
     lnds_new_class(L, RNG_TNAME, rng_methods, NULL);
     lua_pop(L, 1);
     // LÖVE seeds the global generator at startup.

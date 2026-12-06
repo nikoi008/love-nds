@@ -22,6 +22,9 @@
 // coordinate range); NaN becomes 0.
 lnds_fix16 lnds_checkfix(lua_State *L, int idx);
 lnds_fix16 lnds_optfix(lua_State *L, int idx, lnds_fix16 def);
+// lnds_checkfix for the n (<= 8) arguments idx .. idx+n-1, in one Lua API
+// call when they are all numbers.
+void lnds_checkfixn(lua_State *L, int idx, int n, lnds_fix16 *out);
 lnds_fix16 lnds_tofix(lua_Number v);
 
 // Lua number -> int, clamped to +-1e9 (for pixel rectangles and counts).
