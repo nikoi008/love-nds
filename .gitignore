@@ -31,3 +31,6 @@ anki-backup-*/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# release files (attach to a GitHub release, do not commit)
+release/

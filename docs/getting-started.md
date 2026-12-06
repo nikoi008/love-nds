@@ -6,29 +6,57 @@ on a DS. For the full list of functions, see the
 
 ## 1. Install the tools
 
-You need **Python 3.8+** with **Pillow** (with FreeType support, which the
-normal Pillow wheels have). **ffmpeg** is optional: it is only needed for
-music and for sounds that are not WAV.
+Pick the path that matches your PC.
 
-**Windows:** install [Python](https://www.python.org/downloads/) with
-"Add python.exe to PATH" ticked, then double-click `install.bat`. It:
+### A. Starting from scratch (no BlocksDS)
 
-1. installs Pillow if it is missing,
-2. offers to install ffmpeg with winget,
-3. rebuilds the runtime if BlocksDS is installed in `C:\msys64` (set
-   `MSYS2_ROOT` for another location); otherwise it uses the prebuilt runtime
-   in `tools\lovends\runtime\love-nds.nds`,
-4. builds every example into `out\`.
+This is all you need to make games. A prebuilt runtime is included.
 
-**Linux / macOS:**
+**Windows**
+
+1. Install [Python 3](https://www.python.org/downloads/) and tick
+   "Add python.exe to PATH" in the installer.
+2. Download love-nds (Code → Download ZIP on GitHub, or `git clone`) and
+   unzip it.
+3. Double-click `install.bat`. It installs Pillow, offers to install ffmpeg
+   (only needed for music and non-WAV sounds), and builds every example
+   into `out\` using the prebuilt runtime
+   `tools\lovends\runtime\love-nds.nds`.
+4. Open one of the ROMs in `out\` with melonDS to check it works.
+
+**Linux / macOS**
 
 ```sh
 python3 -m pip install --user pillow
 # optional, for music: install ffmpeg with your package manager
+python3 tools/lovends/lovends.py build examples/hello -o out/hello.nds
 ```
 
-You only need BlocksDS if you change the C runtime in `runtime/`; see
-[Contributing](contributing.md#rebuilding-the-runtime).
+### B. You already have BlocksDS
+
+With BlocksDS you can also rebuild the runtime from its C source, for
+example after changing `runtime/`. Games don't need it.
+
+**Windows (BlocksDS in MSYS2)**
+
+1. Install Python as in path A.
+2. If MSYS2 is not in `C:\msys64`, set the `MSYS2_ROOT` environment
+   variable to its folder first.
+3. Double-click `install.bat`. It finds BlocksDS
+   (`<MSYS2>\opt\wonderful\thirdparty\blocksds\core`), builds
+   `runtime\runtime.nds` from source, then builds the examples with it.
+
+**Linux, or an MSYS2 shell** (BlocksDS installed through Wonderful in
+`/opt/wonderful`, the default; `runtime/env.sh` sets the paths)
+
+```sh
+bash runtime/build.sh        # builds runtime/runtime.nds
+python3 tools/lovends/lovends.py build examples/hello -o out/hello.nds
+```
+
+`lovends.py` always uses the newer of `runtime/runtime.nds` and the prebuilt
+`tools/lovends/runtime/love-nds.nds`, so your own build is picked up
+automatically. More in [Contributing](contributing.md#rebuilding-the-runtime).
 
 ## 2. Build a game
 
