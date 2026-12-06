@@ -10,13 +10,28 @@
 * **Images and fonts:** Lua userdata that own their VRAM (§2.4 of the
   architecture document). VRAM is freed by `:release()` or the garbage
   collector.
-  * When VRAM is full, the loader collects garbage once and retries.
+  * When VRAM is full, the loader collects garbage once and retries. If it
+    still does not fit, `newImage` / `newFont` raise "out of texture memory"
+    (a Lua error). Nothing is evicted or swapped out automatically.
   * Glyph tables, about 16 bytes per glyph, are allocated with malloc and
     freed with the font.
-* **Loading:** an asset file is read into one malloc buffer, parsed in
-  place, uploaded to VRAM, then freed. Nothing is kept in RAM. Peak
-  transient use is the size of the largest asset file (a 256×256 PAL256
-  texture is 66 KB).
+* **Loading:** images and fonts are loaded when `newImage` / `newFont` is
+  called, from NitroFS inside the ROM (`nitro:/`; lovends converts PNGs to
+  `.dtex` there). The file is read into one malloc buffer, parsed in place,
+  uploaded to VRAM, then the buffer is freed. Peak transient use is the size
+  of the largest asset file (a 256×256 PAL256 texture is 66 KB). There is no
+  lazy loading: an image takes VRAM from `newImage` until it is released.
+* **RAM copy of every texture:** the upload also keeps a copy of the texels
+  (plus a 512-byte palette) in main RAM, made with malloc outside the Lua
+  heap cap (`cv_tex_add`, `gfx/cv.arm.c`). The software canvas renderer
+  needs it to draw images and text into canvases. It is freed with the
+  texture. So a game that fills the 256 KB of texture VRAM also uses about
+  256 KB of main RAM for the copies. If that malloc fails, the image still
+  draws on screen but not into canvases.
+* **Canvases:** the bitmap lives in main RAM (texture width × height × 2
+  bytes, malloc) and is copied by DMA to VRAM banks C/D in frames where it
+  changed. Banks C and D hold 128 KB of canvases in total ("Out of canvas
+  memory" past that).
 * **No allocation per draw call.** Geometry is sent to the hardware
   immediately; there is no command buffer. The fixed scratch buffers are:
 
@@ -33,14 +48,16 @@
 
 | Region | Budget | Notes |
 |---|---|---|
-| Code + rodata | 450 KB | M2 measured 247 KB of text including Lua. M3/M4 add the bindings, the 18 KB built-in font and the 17 KB prelude source: **to be measured by `tools/verify.ps1`** |
+| Program image | ~453 KB | Measured (arm9.map, 2026-12): code ~298 KB, rodata ~93 KB, ITCM copy ~30 KB, bss ~47 KB. The image ends near 0x02073000; malloc gets the rest up to 0x02380000 (~3.05 MB) |
 | Static buffers | ~40 KB | §4.1, plus the libnds console and the Lua core |
 | **Lua heap** | **2048 KB** | Configurable cap |
 | Sample heap | 512 KB (soft budget; one effect may be up to 1 MB) | effects live in malloc'd RAM, see [08-audio.md](08-audio.md) |
 | Music buffers | 32 KB input ring + 16 KB output rings, allocated at the first stream | ARM7 reads and writes them |
 | Transient asset buffer | largest asset | malloc, freed after loading |
+| Texture RAM copies | up to ~256 KB | one per loaded image / font atlas, see §4.1 |
+| Canvas bitmaps | up to 128 KB | one per canvas, see §4.1 |
 | Slack | ~400 KB | newlib/picolibc malloc overhead, fragmentation |
-| ITCM 32 KB | | `luaV_execute` is placed there (`LNDS_ITCM`); **never linked by a real ARM toolchain yet: check the ELF size with `tools/verify.ps1`** |
+| ITCM 32 KB | ~30 KB used | `luaV_execute` (`LNDS_ITCM`) and the hot call / argument / draw functions (`LNDS_HOT`, `core/hot.h`), plus libnds' own ITCM code. About 2 KB free: keep additions small |
 | ARM7 | ~34 KB code + 10 KB data | the sound driver and the WavPack decoder, estimated from the Raylib-DS ARM7 build, which uses the same decoder |
 | DTCM 16 KB | | Stack. Nothing large goes on the stack: directory listings use the heap |
 
@@ -64,10 +81,10 @@ open option if DS measurements show it matters.
 | Bank | Size | Use |
 |---|---|---|
 | A, B | 256 KB | 3D textures (images and font atlases) |
-| C | 128 KB | Sub-screen console |
-| D | 128 KB | Free (sub-screen sprites later) |
+| C, D | 256 KB | Canvases (128 KB, shown alternately), or dual-screen mode (C: the sub screen's picture, D: the 3D capture). The two can't be used at the same time |
 | E | 64 KB | 3D texture palettes |
-| F, G, H, I | 80 KB | Free |
+| H | 32 KB | Sub-screen text console (font tiles and map) |
+| F, G, I | 48 KB | Free |
 
 What a texture costs (texels + palette):
 
@@ -83,4 +100,5 @@ What a texture costs (texels + palette):
 **Rule of thumb:** 256 KB holds the default font plus, for example, twelve
 128×128 8-bit images, or forty 64×64 ones. Deciding what is loaded at once
 is up to the game: `:release()` old images when a scene changes. lovends
-prints every image's cost.
+prints every image's cost. Remember that each loaded texture also costs
+the same amount of main RAM (§4.1).

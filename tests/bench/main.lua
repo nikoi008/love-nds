@@ -24,6 +24,11 @@ local tests = {
     { "setColor({..})", function() local c = { 0.5, 0.25, 0.75 } for _ = 1, N do g.setColor(c) end end },
     { "rectangle fill", function() for i = 1, N do g.rectangle("fill", i % 200, 4, 2, 2) end end },
     { "rect 1x1 (star)", function() for i = 1, N do g.rectangle("fill", i % 200, 8, 1, 1) end end },
+    { "i % 200 only", function() local x = 0 for i = 1, N do x = i % 200 end sink = x end },
+    { "C call 5 args", function() for _ = 1, N do g.origin("fill", 10, 4, 2, 2) end end },
+    { "cached fn call", function() local o = g.origin for _ = 1, N do o() end end },
+    { "rect const args", function() for _ = 1, N do g.rectangle("fill", 10, 4, 2, 2) end end },
+    { "rect alpha 0", function() g.setColor(1, 1, 1, 0) for _ = 1, N do g.rectangle("fill", 10, 4, 2, 2) end g.setColor(1, 1, 1) end },
     { "print 8 chars", function() for i = 1, N // 4 do g.print("love-nds", 0, 12) end end, N // 4 },
     { "draw(image)", nil },
 }
@@ -52,7 +57,8 @@ function love.draw()
     g.rectangle("fill", 0, 0, 256, 48)
     g.setColor(1, 1, 1)
     g.print(string.format("love-nds bench  %d frames  fps %d", frames, love.timer.getFPS()), 4, 4)
-    g.print(string.format("lua heap %d KB", collectgarbage("count") // 1), 4, 20)
+    g.print(string.format("lua heap %d KB  DSi mode %s", collectgarbage("count") // 1,
+        love.nds.isDSi() and "yes" or "no"), 4, 20)
 end
 
 function love.update()
