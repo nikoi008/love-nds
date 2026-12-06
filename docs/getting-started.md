@@ -1,7 +1,7 @@
 # Getting started
 
-This guide takes you from a fresh download to your own game running in
-melonDS or on a DS. For the full list of functions, see the
+This guide takes you from a fresh download to a ROM running in melonDS or
+on a DS. For the full list of functions, see the
 [API reference](05-api.md).
 
 ## 1. Install the tools
@@ -28,7 +28,7 @@ python3 -m pip install --user pillow
 ```
 
 You only need BlocksDS if you change the C runtime in `runtime/`; see
-[Rebuilding the runtime](#rebuilding-the-runtime) below.
+[Contributing](contributing.md#rebuilding-the-runtime).
 
 ## 2. Build a game
 
@@ -115,90 +115,8 @@ Saves go to `/love/data/<game name>/` on the same SD card.
 Running on real hardware has not been tested by the project yet. If you
 try it, please report what works and what doesn't.
 
-## 5. Your own game
+## Next steps
 
-Start from an empty folder with a `main.lua`, or copy one of the
-[examples](examples.md). Useful first settings in `conf.lua`:
-
-```lua
-function love.conf(t)
-    t.window.title = "My Game"        -- ROM title and save folder name
-    if t.nds then                     -- desktop LÖVE has no t.nds
-        t.nds.screen = "bottom"       -- play on the touch screen
-        -- t.nds.dualscreen = true    -- or use both screens
-        -- t.nds.profiler = true      -- show the profiler from the start
-    end
-end
-```
-
-Every `t.nds` option is listed in the
-[API reference](05-api.md#conflua-options).
-
-Tips for the DS:
-
-* Draw many sprites with a **SpriteBatch** instead of one `draw` each.
-* Keep per-frame maths in integers where you can: the CPU has no floating
-  point unit, so every float operation is a library call.
-* Reuse tables instead of creating new ones every frame.
-* Fonts are pre-rendered: use sizes written as numbers in `newFont`, or list
-  the sizes in `lovends.json`.
-
-### Testing on the PC
-
-Because love-nds follows the LÖVE 11 API, most games also run in desktop LÖVE
-11.5 with a 256×192 window, which is the fastest way to iterate. Check
-`t.nds` and `love.nds` before using them (`if love.nds then ... end`) so the
-same code runs in both.
-
-## 6. Find out where the time goes: the profiler
-
-On the DS (or in melonDS), hold **L + R and press SELECT** to switch the
-profiler on or off. Once a second, it shows on the console screen:
-
-* the frame time and how many frames missed 60 fps,
-* the time spent in `love.update`, `love.draw` and sending graphics to the
-  hardware, and the idle time left,
-* polygons and vertices used (of 2048 and 6144), draw calls, Lua memory,
-* the `love.*` functions that took the most time.
-
-More controls while it is on:
-
-* **L + R + Y**: also count which Lua functions run the most instructions
-  (this slows the game down).
-* **L + R + START**: write the last report to `profile.txt` in the game's
-  save folder (needs an SD card).
-
-You can also turn it on with `t.nds.profiler = true` in `conf.lua` or
-`love.nds.setProfiler(true)`. See the
-[API reference](05-api.md#profiler) for details.
-
-## 7. Troubleshooting
-
-* **"not supported on love-nds"**: the function exists in LÖVE but not on
-  the DS. The [API reference](05-api.md) lists the alternatives.
-* **An error screen with a traceback**: a Lua error in your game, the same
-  as LÖVE's blue screen. Press START to restart.
-* **Text looks blurry or the wrong size**: the font size used at run time
-  was not packaged. Write sizes as numbers in `newFont`, or add them to
-  `"fonts"` in `lovends.json`.
-* **"texture memory" warnings from the packager**: all images together use
-  more than 256 KB of texture memory. Use smaller or fewer-colour images.
-* **No music**: install ffmpeg and build again; music needs to be converted
-  to WavPack.
-* **Saving does not work in melonDS**: enable DLDI and an SD image (see
-  above).
-
-## Rebuilding the runtime
-
-Only needed if you change the C code in `runtime/`.
-
-1. Install [BlocksDS](https://blocksds.skylyrac.net/docs/setup/) (on
-   Windows through MSYS2 and Wonderful, into `C:\msys64`).
-2. Run `install.bat`, or from an MSYS2 shell: `bash runtime/build.sh`.
-3. The result is `runtime/runtime.nds`. The packager uses whichever is newer:
-   that file or the prebuilt `tools/lovends/runtime/love-nds.nds`. Copy it
-   over the prebuilt one before you publish a release.
-
-Tests that need no DS: `bash tools/test.sh` (gcc, libpng and Python). It
-builds a PC version of the runtime and runs the API, audio and converter tests
-and every example.
+* [Tutorial: your first game](tutorial.md)
+* [Examples](examples.md)
+* [Troubleshooting](troubleshooting.md)
