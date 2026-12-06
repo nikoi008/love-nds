@@ -1,0 +1,6 @@
+{
+  "title": "Audio example",
+  "subtitle": "love-nds",
+  "ignore": ["make_assets.py", "README.md"],
+  "audio": { "sfx_rate": 22050 }
+}

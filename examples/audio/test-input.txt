@@ -1,0 +1,7 @@
+10 tap a
+40 tap b
+70 tap x
+100 tap l
+130 tap y
+160 tap y
+200 tap start

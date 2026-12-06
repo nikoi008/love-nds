@@ -1,0 +1,7 @@
+{
+  "title": "Pixel Forge",
+  "subtitle": "love-nds",
+  "ignore": ["make_assets.py", "make_levels.py", "tests/*", "README.md"],
+  "audio": { "sfx_rate": 22050, "stream": ["music/*"] },
+  "default_font_sizes": [24]
+}

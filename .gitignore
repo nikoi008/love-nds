@@ -1,0 +1,33 @@
+# Build outputs
+runtime/build/
+runtime/runtime.nds
+out/
+*.nds
+*.elf
+*.map
+# ...except the prebuilt runtime, so games can be built without BlocksDS
+!tools/lovends/runtime/love-nds.nds
+
+# lovends staging and Python caches
+.lovends-cache/
+__pycache__/
+*.pyc
+
+# verify.ps1 results (screenshots and summary are fine to commit, ROMs are not)
+docs/verify/latest/roms/
+
+# Local files that are not part of the project
+aphid-attack-main.zip
+my melonds image/
+_archive/
+# emulator SD images, saves and save states
+*.img
+*.sav
+*.dsv
+*.ml[0-9]
+anki-backup-*/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

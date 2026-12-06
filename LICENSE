@@ -1,0 +1,33 @@
+zlib License
+
+Copyright (c) 2026 love-nds contributors
+
+This software is provided 'as-is', without any express or implied
+warranty. In no event will the authors be held liable for any damages
+arising from the use of this software.
+
+Permission is granted to anyone to use this software for any purpose,
+including commercial applications, and to alter it and redistribute it
+freely, subject to the following restrictions:
+
+1. The origin of this software must not be misrepresented; you must not
+   claim that you wrote the original software. If you use this software
+   in a product, an acknowledgment in the product documentation would be
+   appreciated but is not required.
+2. Altered source versions must be plainly marked as such, and must not be
+   misrepresented as being the original software.
+3. This notice may not be removed or altered from any source distribution.
+
+-------------------------------------------------------------------------------
+
+Third-party components keep their own licences:
+
+* Lua 5.4.7 (runtime/source/lua): MIT licence, see the end of lua.h.
+  Changes are listed in runtime/source/lua/LOVE-NDS-PATCHES.md.
+* DejaVu Sans (tools/lovends/fonts): Bitstream Vera licence, see
+  DejaVu-LICENSE.txt next to the font.
+* Caladea (examples/text/fonts, tests/api/fonts): Apache License 2.0, see
+  LICENSE-Apache-2.0.txt next to the font.
+* The prebuilt runtime (tools/lovends/runtime/love-nds.nds) contains code from
+  BlocksDS (libnds, maxmod, picolibc, crt0, ARM7 binaries; zlib/MPL-2.0/BSD
+  licences, see https://github.com/blocksds/sdk).

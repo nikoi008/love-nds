@@ -1,0 +1,3 @@
+40 tap y
+70 tap a
+120 tap y

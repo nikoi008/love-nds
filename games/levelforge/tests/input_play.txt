@@ -1,0 +1,9 @@
+10 touch 128 38
+11 untouch
+20 touch 100 24
+21 untouch
+40 press right
+40 press b
+120 tap a
+200 tap a
+330 tap a

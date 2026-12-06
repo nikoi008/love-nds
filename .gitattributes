@@ -1,0 +1,22 @@
+# Normalise text files, but keep what tools need byte-exact.
+* text=auto
+
+# Shell scripts and makefiles must keep LF (MSYS2 bash and make break on CRLF).
+*.sh       text eol=lf
+Makefile   text eol=lf
+*.mk       text eol=lf
+
+# Windows scripts need CRLF.
+*.bat      text eol=crlf
+*.ps1      text eol=crlf
+
+# Embedded into the runtime byte for byte (bin2c), or binary formats.
+*.bin      binary
+*.nds      binary
+*.png      binary
+*.jpg      binary
+*.ttf      binary
+*.otf      binary
+*.dtex     binary
+*.dfnt     binary
+*.zip      binary

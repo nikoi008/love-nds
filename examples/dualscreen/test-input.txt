@@ -1,0 +1,19 @@
+10 touch 40 150
+12 touch 80 120
+14 touch 120 140
+16 touch 160 110
+18 untouch
+40 press a
+42 release a
+50 press a
+52 release a
+60 press l
+60 press r
+60 press select
+64 release select
+64 release l
+64 release r
+130 press b
+132 release b
+250 press b
+252 release b

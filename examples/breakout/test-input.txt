@@ -1,0 +1,8 @@
+# serve, follow the ball with the stylus for a while, pause, resume
+10 tap a
+20 touch 128 180
+60 touch 90 180
+100 touch 150 180
+140 untouch
+150 tap start
+165 tap start

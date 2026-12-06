@@ -1,0 +1,6 @@
+# walk right, add coins, rotate and clip
+10 press right
+50 release right
+60 tap a
+80 tap y
+100 tap x

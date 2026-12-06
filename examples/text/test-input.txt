@@ -1,0 +1,5 @@
+# host test: change alignment twice, scroll the paragraph
+30 tap a
+60 press down
+90 release down
+100 tap a

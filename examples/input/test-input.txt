@@ -1,0 +1,12 @@
+10 press a
+20 release a
+30 press up
+45 release up
+50 touch 100 120
+52 touch 120 125
+54 touch 140 128
+56 untouch
+70 tap start
+80 press right
+130 release right
+140 tap select

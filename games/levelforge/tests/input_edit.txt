@@ -1,0 +1,24 @@
+10 touch 128 84
+11 untouch
+20 touch 100 24
+21 untouch
+30 touch 40 168
+31 untouch
+40 touch 100 100
+42 touch 150 100
+44 untouch
+50 touch 104 168
+51 untouch
+52 touch 120 80
+53 untouch
+55 touch 168 168
+56 untouch
+57 touch 160 128
+58 untouch
+60 touch 96 184
+61 untouch
+70 touch 100 24
+71 untouch
+90 touch 32 184
+91 untouch
+130 press right
