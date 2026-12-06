@@ -138,6 +138,7 @@ static void open_love(void)
     lnds_open_math(L);
     lnds_open_system(L);
     lnds_open_window(L);
+    lnds_open_sound(L);
     lnds_open_audio(L);
     lnds_open_nds(L);
 

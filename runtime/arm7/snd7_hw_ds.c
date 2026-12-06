@@ -10,6 +10,7 @@
 
 #include <nds.h>
 
+#include "snd7.h"
 #include "snd7_hw.h"
 
 static inline uint16_t chan_timer(int rate)
@@ -117,4 +118,34 @@ void snd7_hw_music_update(int nch, int rate, int volume, int pan)
 uint16_t snd7_hw_music_counter(void)
 {
     return TIMER_DATA(1);
+}
+
+// --- microphone ------------------------------------------------------------------
+//
+// TIMER2 (TIMER0/1 count the music, TIMER3 is libnds' clock) interrupts once
+// per sample. micReadData16() reads the touch screen controller in DS mode
+// (12 bit, scaled to 16) and the DSi microphone in DSi mode; libnds picks.
+
+#define MIC_TIMER   2
+
+static void mic_irq(void)
+{
+    snd7_mic_sample(micReadData16());
+}
+
+void snd7_hw_mic_start(int rate)
+{
+    TIMER_CR(MIC_TIMER) = 0;
+    micOn();
+    irqSet(IRQ_TIMER(MIC_TIMER), mic_irq);
+    irqEnable(IRQ_TIMER(MIC_TIMER));
+    TIMER_DATA(MIC_TIMER) = TIMER_FREQ(rate);
+    TIMER_CR(MIC_TIMER) = TIMER_ENABLE | TIMER_IRQ_REQ | TIMER_DIV_1;
+}
+
+void snd7_hw_mic_stop(void)
+{
+    TIMER_CR(MIC_TIMER) = 0;
+    irqDisable(IRQ_TIMER(MIC_TIMER));
+    micOff();
 }

@@ -380,6 +380,56 @@ static void music_pump(void)
     publish_music_stats();
 }
 
+// --- microphone --------------------------------------------------------------------
+//
+// The timer interrupt stores one sample per call into the ARM9's ring and
+// publishes the count; it is the only writer of micstat.wr. Commands are
+// applied at vblank: the timer is stopped before the ring changes.
+
+static volatile int16_t *mic_ring;
+static uint32_t mic_mask;
+static volatile uint32_t mic_wr;
+static uint32_t mic_applied;
+static bool mic_on;
+
+void snd7_mic_sample(int16_t s)
+{
+    if (mic_ring == NULL)
+        return;
+    uint32_t w = mic_wr;
+    mic_ring[w & mic_mask] = s;
+    mic_wr = w + 1;
+    ipc->micstat.wr = w + 1;
+}
+
+static void mic_command(void)
+{
+    uint32_t seq = ipc->ctl.mic_seq;
+    if (seq == mic_applied)
+        return;
+    mic_applied = seq;
+    if (mic_on)
+    {
+        snd7_hw_mic_stop();
+        mic_on = false;
+    }
+    mic_ring = NULL;
+    const volatile lnds_mic_cmd_t *c = &ipc->mic;
+    uint32_t n = c->ring_samples;
+    uint32_t rate = c->rate;
+    if (c->on && c->ring != 0 && n != 0 && (n & (n - 1)) == 0 &&
+        rate >= LNDS_MIC_RATE_MIN && rate <= LNDS_MIC_RATE_MAX)
+    {
+        mic_mask = n - 1;
+        mic_wr = 0;
+        ipc->micstat.wr = 0;
+        mic_ring = (volatile int16_t *)c->ring;
+        mic_on = true;
+        snd7_hw_mic_start((int)rate);
+    }
+    ipc->micstat.applied = (seq << 1) | (mic_on ? 1u : 0u);
+}
+
 // --- entry points --------------------------------------------------------------------
 
 void snd7_init(lnds_ipc_t *p)
@@ -397,6 +447,13 @@ void snd7_init(lnds_ipc_t *p)
         ipc->stat.voice[v] = 0;
     ipc->stat.music = LNDS_MST_STOPPED;
     ipc->mstat.total_samples = 0xFFFFFFFFu;
+    if (mic_on)
+        snd7_hw_mic_stop();
+    mic_on = false;
+    mic_ring = NULL;
+    mic_applied = ipc->ctl.mic_seq;
+    ipc->micstat.applied = mic_applied << 1;
+    ipc->micstat.wr = 0;
     ipc->stat.magic = LNDS_IPC_MAGIC;       // last: the ARM9 waits for it
 }
 
@@ -412,6 +469,7 @@ void snd7_vblank(void)
     }
     voices_pump();
     music_command();
+    mic_command();
     music_pump();
     ipc->stat.pumps++;
 }

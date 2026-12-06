@@ -2,6 +2,7 @@
 //
 // love-nds ARM9: audio core. See audio.h.
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -37,6 +38,8 @@ typedef struct
 } voice_t;
 
 static voice_t voices[LNDS_SND_CHANNELS];
+
+static bool mic_pending(void);          // microphone section below
 
 typedef struct
 {
@@ -513,6 +516,7 @@ void lnds_audio_shutdown(void)
 {
     if (!hw_ready)
         return;
+    lnds_mic_stop();
     for (int ch = LNDS_SFX_FIRST; ch < LNDS_SND_CHANNELS; ch++)
     {
         if (voices[ch].owner != NULL)
@@ -546,7 +550,7 @@ void lnds_audio_shutdown(void)
             music_push();
         lnds_plat_wait_vblank();
         refresh_stat();
-        bool idle = !music_pending();
+        bool idle = !music_pending() && !mic_pending();
         for (int ch = LNDS_SFX_FIRST; ch < LNDS_SND_CHANNELS; ch++)
             idle = idle && !voices[ch].dirty && !voice_pending(ch);
         if (idle)
@@ -694,6 +698,52 @@ void lnds_sample_unref(lnds_sample_t *s)
         return;
     bury(s->data);
     free(s);
+}
+
+lnds_sample_t *lnds_sample_from_pcm(const void *pcm, uint32_t frames, int bits,
+                                    uint32_t rate, const char **err)
+{
+    if (bits != 8 && bits != 16)
+    {
+        *err = "only 8 and 16 bit sounds can be played";
+        return NULL;
+    }
+    if (frames == 0)
+    {
+        *err = "the sound contains no samples";
+        return NULL;
+    }
+    if (rate < 1000 || rate > 65535)
+    {
+        *err = "sample rate must be between 1000 and 65535 Hz";
+        return NULL;
+    }
+    uint64_t data_len = (uint64_t)frames * (uint32_t)(bits / 8);
+    if (data_len > LNDS_SAMPLE_MAX_BYTES)
+    {
+        *err = "the sound is larger than 1 MB";
+        return NULL;
+    }
+    lnds_sample_t *s = calloc(1, sizeof(*s));
+    if (s != NULL)
+    {
+        s->bytes = ((uint32_t)data_len + 3u) & ~3u;
+        s->data = malloc(s->bytes);
+    }
+    if (s == NULL || s->data == NULL)
+    {
+        free(s);
+        *err = "out of memory";
+        return NULL;
+    }
+    memcpy(s->data, pcm, (size_t)data_len);
+    memset(s->data + data_len, 0, s->bytes - (uint32_t)data_len);
+    s->refs = 1;
+    s->rate = (uint16_t)rate;
+    s->format = bits == 16 ? LNDS_FMT_PCM16 : LNDS_FMT_PCM8;
+    s->frames = frames;
+    lnds_audio_hw_flush(s->data, s->bytes);
+    return s;
 }
 
 bool lnds_stream_probe(const char *path, lnds_stream_info_t *info, const char **err)
@@ -920,6 +970,159 @@ double lnds_asrc_tell(const lnds_asrc_t *a)
     if (a->looping && d > 0)
         t -= d * (double)(int)(t / d);
     return t;
+}
+
+// --- microphone ---------------------------------------------------------------------------------------------------
+//
+// The ring is at least twice `keep`, so the samples handed out are never the
+// ones the ARM7 is overwriting at that moment. The ARM9 never writes the ring
+// after allocating it, so dropping its cache lines before a read is safe.
+
+#define MIC_RING_MIN    1024u
+#define MIC_RING_MAX    131072u         // 256 KB
+#define MIC_KEEP_MAX    (MIC_RING_MAX / 2)
+
+static struct
+{
+    int16_t *ring;
+    uint32_t size, keep, rate;
+    uint32_t rd;                        // samples taken out so far
+    bool on;
+} mic;
+
+static void mic_push(void)
+{
+    lnds_audio_hw_flush(&ipc.mic, sizeof(ipc.mic));
+    ipc.ctl.mic_seq++;
+    flush_ctl();
+}
+
+static bool mic_pending(void)
+{
+    lnds_audio_hw_invalidate(&ipc.micstat, sizeof(ipc.micstat));
+    return (ipc.micstat.applied >> 1) != (ipc.ctl.mic_seq & 0x7FFFFFFFu);
+}
+
+// Samples the ARM7 has written for the current recording (0 until it has
+// taken the start command).
+static uint32_t mic_written(void)
+{
+    if (!mic.on || mic_pending())
+        return 0;
+    return ipc.micstat.wr;
+}
+
+bool lnds_mic_start(uint32_t keep, uint32_t rate)
+{
+    if (!hw_ready || keep == 0 || rate < LNDS_MIC_RATE_MIN || rate > LNDS_MIC_RATE_MAX)
+        return false;
+    lnds_mic_stop();
+    if (keep > MIC_KEEP_MAX)
+        keep = MIC_KEEP_MAX;
+    uint32_t size = MIC_RING_MIN;
+    while (size < keep * 2)
+        size <<= 1;
+    int16_t *ring = lnds_audio_hw_alloc(size * sizeof(int16_t));
+    if (ring == NULL)
+        return false;
+    mic.ring = ring;
+    mic.size = size;
+    mic.keep = keep;
+    mic.rate = rate;
+    mic.rd = 0;
+    mic.on = true;
+    ipc.mic.ring = (lnds_addr_t)ring;
+    ipc.mic.ring_samples = size;
+    ipc.mic.rate = rate;
+    ipc.mic.on = 1;
+    mic_push();
+    return true;
+}
+
+void lnds_mic_stop(void)
+{
+    if (!mic.on)
+        return;
+    ipc.mic.on = 0;
+    ipc.mic.ring = 0;
+    mic_push();
+    bury((uint8_t *)mic.ring);          // the ARM7 stops writing at its next vblank
+    mic.ring = NULL;
+    mic.on = false;
+}
+
+bool lnds_mic_recording(void)
+{
+    return mic.on;
+}
+
+uint32_t lnds_mic_rate(void)
+{
+    return mic.rate;
+}
+
+uint32_t lnds_mic_available(void)
+{
+    uint32_t w = mic_written();
+    uint32_t n = w - mic.rd;
+    if (n > mic.keep)
+    {
+        mic.rd = w - mic.keep;          // too slow: drop the oldest
+        n = mic.keep;
+    }
+    return n;
+}
+
+// Copy n samples starting at sample number `from` (all already written).
+static void mic_copy(int16_t *dst, uint32_t from, uint32_t n)
+{
+    uint32_t mask = mic.size - 1;
+    while (n > 0)
+    {
+        uint32_t i = from & mask;
+        uint32_t run = mic.size - i;
+        if (run > n)
+            run = n;
+        lnds_audio_hw_invalidate(mic.ring + i, run * sizeof(int16_t));
+        memcpy(dst, mic.ring + i, run * sizeof(int16_t));
+        dst += run;
+        from += run;
+        n -= run;
+    }
+}
+
+uint32_t lnds_mic_read(int16_t *dst, uint32_t max)
+{
+    uint32_t n = lnds_mic_available();
+    if (n > max)
+        n = max;
+    mic_copy(dst, mic.rd, n);
+    mic.rd += n;
+    return n;
+}
+
+float lnds_mic_level(uint32_t n)
+{
+    uint32_t w = mic_written();
+    if (n > w)
+        n = w;
+    if (n > mic.size / 2)
+        n = mic.size / 2;
+    if (n == 0)
+        return 0.0f;
+    int16_t buf[256];
+    uint64_t sum = 0;
+    for (uint32_t done = 0; done < n;)
+    {
+        uint32_t k = n - done < 256 ? n - done : 256;
+        mic_copy(buf, w - n + done, k);
+        for (uint32_t i = 0; i < k; i++)
+            sum += (uint64_t)((int32_t)buf[i] * buf[i]);
+        done += k;
+    }
+    // RMS of a full-scale sine is 32767 / sqrt(2).
+    float level = sqrtf((float)sum / (float)n) * 1.41421356f / 32767.0f;
+    return level > 1.0f ? 1.0f : level;
 }
 
 // --- statistics -------------------------------------------------------------------------------------------------

@@ -36,4 +36,11 @@ void snd7_hw_music_update(int nch, int rate, int volume, int pan);
 // Samples played since snd7_hw_music_start, modulo 65536.
 uint16_t snd7_hw_music_counter(void);
 
+// --- microphone ---------------------------------------------------------------
+
+// Power the microphone on and call snd7_mic_sample() `rate` times per second
+// (DS: from a TIMER2 interrupt) until snd7_hw_mic_stop().
+void snd7_hw_mic_start(int rate);
+void snd7_hw_mic_stop(void);
+
 #endif // LNDS_ARM7_SND7_HW_H

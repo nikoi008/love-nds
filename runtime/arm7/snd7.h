@@ -14,4 +14,8 @@ void snd7_init(lnds_ipc_t *ipc);
 // music stream filled, and publishes the status.
 void snd7_vblank(void);
 
+// One microphone sample (signed 16 bit), from the timer interrupt of
+// snd7_hw_mic_start(). Stores it into the ARM9's ring.
+void snd7_mic_sample(int16_t s);
+
 #endif // LNDS_ARM7_SND7_H

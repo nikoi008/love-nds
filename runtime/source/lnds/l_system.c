@@ -475,6 +475,7 @@ static int l_getMainScreen(lua_State *L)
 static const luaL_Reg nds_fns[] = {
     { "getMemory", l_getMemory },
     { "audioStats", lnds_l_audioStats },
+    { "getMicLevel", lnds_l_getMicLevel },
     { "getCPU", l_getCPU },
     { "console", l_console },
     { "isDown", l_isDown },

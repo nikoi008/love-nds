@@ -152,6 +152,45 @@ void snd7_hw_music_update(int nch, int rate, int volume, int pan)
 
 uint16_t snd7_hw_music_counter(void) { return counter; }
 
+// --- microphone ------------------------------------------------------------------------
+//
+// A simulated microphone: a 440 Hz sine at a quarter of full scale, delivered
+// at the requested rate, one frame's worth per vblank (the DS delivers it from
+// a timer interrupt). LNDS_HOST_MIC=silent makes it deliver zeros.
+
+static bool mic_running;
+static double mic_rate, mic_carry, mic_phase;
+
+void snd7_hw_mic_start(int rate)
+{
+    mic_running = true;
+    mic_rate = rate;
+    mic_carry = 0;
+}
+
+void snd7_hw_mic_stop(void) { mic_running = false; }
+
+static void mic_frame(void)
+{
+    if (!mic_running)
+        return;
+    static int silent = -1;
+    if (silent < 0)
+    {
+        const char *e = getenv("LNDS_HOST_MIC");
+        silent = e != NULL && strcmp(e, "silent") == 0;
+    }
+    double want = mic_rate * FRAME_SECONDS + mic_carry;
+    int n = (int)want;
+    mic_carry = want - n;
+    for (int i = 0; i < n && mic_running; i++)
+    {
+        mic_phase += 440.0 / mic_rate;
+        mic_phase -= (double)(int)mic_phase;
+        snd7_mic_sample(silent ? 0 : (int16_t)(8192.0 * sin(2.0 * M_PI * mic_phase)));
+    }
+}
+
 // --- the sound chip ------------------------------------------------------------------------
 
 static inline int sample_at(const chan_t *h, uint32_t i)
@@ -290,6 +329,7 @@ static void mix_frame(void)
 
 void host_audio_vblank(void)
 {
+    mic_frame();                    // the microphone samples of the last frame
     snd7_vblank();                  // the ARM7 driver acts at each vblank...
     mix_frame();                    // ...then one frame of sound is produced
 }

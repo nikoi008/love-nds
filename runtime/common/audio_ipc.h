@@ -38,7 +38,10 @@ typedef uintptr_t lnds_addr_t;      // main RAM address (32 bits on the DS)
 #define LNDS_SFX_VOICES         (LNDS_SND_CHANNELS - LNDS_SFX_FIRST)
 
 #define LNDS_IPC_MAGIC          0x4C4E4453u     // "LNDS"
-#define LNDS_IPC_VERSION        1u
+#define LNDS_IPC_VERSION        2u              // 2: microphone
+
+#define LNDS_MIC_RATE_MIN       4000            // Hz
+#define LNDS_MIC_RATE_MAX       32768
 
 #define LNDS_MUSIC_RING_BYTES   32768           // input ring (power of two)
 #define LNDS_MUSIC_OUT_SAMPLES  4096            // output ring, per channel (power of two)
@@ -89,6 +92,18 @@ typedef struct LNDS_ALIGN32
     uint8_t pan;                // 0..127 (mono streams only)
 } lnds_music_cmd_t;
 
+// The microphone. The ARM7 samples it from a timer interrupt into a ring of
+// signed 16-bit samples in ARM9 main RAM (DS: 12-bit touch screen controller
+// value scaled up; DSi mode: the DSi microphone, 16-bit). Applied when
+// ctl.mic_seq changes.
+typedef struct LNDS_ALIGN32
+{
+    lnds_addr_t ring;           // int16_t[ring_samples], 32-byte aligned
+    uint32_t ring_samples;      // power of two
+    uint32_t rate;              // Hz, LNDS_MIC_RATE_MIN..LNDS_MIC_RATE_MAX
+    uint8_t on;                 // 1: record, 0: stop
+} lnds_mic_cmd_t;
+
 // Always-live ARM9 -> ARM7 words (single-word writes, idempotent).
 typedef struct LNDS_ALIGN32
 {
@@ -97,6 +112,7 @@ typedef struct LNDS_ALIGN32
     uint32_t ring_wr;           // bytes written into the input ring so far
     uint32_t input_done;        // 1: no more input will arrive (end of file)
     uint32_t master_volume;     // 0..127
+    uint32_t mic_seq;           // a new value applies lnds_ipc_t.mic
 } lnds_ctl_t;
 
 // ---------------------------------------------------------------------------
@@ -125,6 +141,12 @@ typedef struct LNDS_ALIGN32
     uint8_t error;              // LNDS_MERR_*
 } lnds_music_stat_t;
 
+typedef struct LNDS_ALIGN32
+{
+    uint32_t applied;           // (applied mic_seq << 1) | recording
+    uint32_t wr;                // samples written into the ring since the start
+} lnds_mic_stat_t;
+
 typedef struct
 {
     lnds_voice_cmd_t voice[LNDS_SND_CHANNELS];
@@ -132,6 +154,8 @@ typedef struct
     lnds_ctl_t ctl;
     lnds_stat_t stat;
     lnds_music_stat_t mstat;
+    lnds_mic_cmd_t mic;
+    lnds_mic_stat_t micstat;
 } lnds_ipc_t;
 
 #if defined(__SIZEOF_POINTER__) && __SIZEOF_POINTER__ == 4
@@ -140,6 +164,8 @@ _Static_assert(sizeof(lnds_music_cmd_t) % 32 == 0, "music command must be whole 
 _Static_assert(sizeof(lnds_ctl_t) % 32 == 0, "ctl must be whole cache lines");
 _Static_assert(sizeof(lnds_stat_t) % 32 == 0, "stat must be whole cache lines");
 _Static_assert(sizeof(lnds_music_stat_t) % 32 == 0, "mstat must be whole cache lines");
+_Static_assert(sizeof(lnds_mic_cmd_t) % 32 == 0, "mic command must be whole cache lines");
+_Static_assert(sizeof(lnds_mic_stat_t) % 32 == 0, "mic status must be whole cache lines");
 #endif
 
 #endif // LNDS_AUDIO_IPC_H

@@ -36,11 +36,12 @@ function t.nds_extension()
 end
 
 function t.missing_modules_raise_clear_errors()
-    T.errors(function() return love.sound.newSoundData end, "love.sound.newSoundData is not supported", "sound")
     T.errors(function() return love.physics.newWorld end, "love.physics.newWorld is not supported", "physics")
     T.errors(function() return love.thread.newThread end, "not supported", "thread")
     T.eq(require("love.audio"), love.audio, "require('love.audio')")
     T.eq(type(love.audio.newSource), "function", "love.audio is real")
+    T.eq(type(love.sound.newSoundData), "function", "love.sound is real")
+    T.errors(function() love.sound.newDecoder("x") end, "love.sound.newDecoder is not supported", "decoder")
 end
 
 function t.joystick_reports_none()

@@ -22,7 +22,7 @@ tested yet ([verification log](verification.md)).
 [love.system, love.window](#lovesystem-lovewindow) ·
 [love.nds](#lovends-ds-extension) · [Dual-screen mode](#dual-screen-mode) ·
 [Profiler](#profiler) · [Performance notes](#performance-notes) ·
-[love.audio](#loveaudio-and-source) ·
+[love.audio](#loveaudio-and-source) · [love.sound](#lovesound-and-sounddata) ·
 [Modules not available](#modules-not-available) · [Lua](#lua)
 
 ## conf.lua options
@@ -345,6 +345,7 @@ In melonDS, saving needs an emulated SD card
 | `console(text)` | write to the bottom-screen console (ANSI cursor codes work) |
 | `isDSi()` | running in DSi mode |
 | `audioStats()` | table: `available`, `voices`, `music` (state), `underruns`, `starved`, `samplesPlayed`, `ringFree` |
+| `getMicLevel()` | 0..1: loudness of the last 1/60 s of microphone input while a RecordingDevice records (RMS, a full-scale sine is 1); 0 otherwise. See [08-audio.md](08-audio.md#88-recording) |
 | `setProfiler(on [, console [, sampling]])` | start/stop the profiler. It measures, it changes nothing. With `console` (default true) it writes a report to the console screen every second; `sampling` adds the Lua instruction sampling (slows the game); see below |
 | `isProfiling()`, `setProfilerSampling(on)`, `isProfilerSampling()` | profiler state |
 | `getProfile()`, `getProfileText()` | the last 60-frame report as a table (microseconds; `nil` until one is ready) or as text |
@@ -463,8 +464,14 @@ What costs time on the DS, from the profiler and the code (see
 
 Design, formats and limits: [08-audio.md](08-audio.md).
 
-* **✓** `newSource(file [, "static" | "stream"])`, `play`, `stop`, `pause`,
-  `setVolume`/`getVolume` (master), `getActiveSourceCount`
+* **✓** `newSource(file [, "static" | "stream"])`, `newSource(soundData)`,
+  `play`, `stop`, `pause`, `setVolume`/`getVolume` (master),
+  `getActiveSourceCount`, `getRecordingDevices`
+* **✓** RecordingDevice (the microphone, DS and DSi mode): `start(samplecount,
+  samplerate, bitdepth, channels)` (mono, 8 or 16 bit, 4000–32768 Hz;
+  `false` otherwise), `stop`, `getData`, `getSampleCount`, `getSampleRate`,
+  `getBitDepth`, `getChannelCount`, `isRecording`, `getName`.
+  [08-audio.md](08-audio.md#88-recording)
 * **✓** Source: `play`, `pause`, `stop`, `rewind`, `seek`, `tell`, `clone`,
   `release`, `isPlaying`, `isPaused`, `isStopped`, `setVolume`/`getVolume`,
   `setPitch`/`getPitch`, `setPan`/`getPan` (a DS extension), `setLooping`/
@@ -481,9 +488,21 @@ Design, formats and limits: [08-audio.md](08-audio.md).
   decoder could not keep up, `starved` above 0 means the card was read too
   slowly
 
+## love.sound and SoundData
+
+* **✓** `newSoundData(samples [, rate = 44100, bits = 16, channels = 1])`,
+  `newSoundData(file)` (WAV files: lovends writes `<name>.wav` for other
+  formats, and that is found too)
+* **✓** SoundData: `getSampleCount`, `getSampleRate`, `getBitDepth`,
+  `getChannelCount`, `getDuration`, `getSize`, `getSample(i [, channel])`,
+  `setSample(i [, channel], value)` (−1..1, 0-based index), `getString`,
+  `clone`, `release`; `typeOf("Data")`
+* **~** Mono only (`channels` other than 1 raises an error); 8 or 16 bit.
+  The samples live in the userdata, so they count against the Lua heap.
+* **✗** `newDecoder`, `Decoder`, `SoundData:getPointer`/`getFFIPointer`
+
 ## Modules not available
 
-* `love.sound` (SoundData, Decoder) raises errors.
 * `love.data`, `love.font`, `love.image`, `love.physics`, `love.thread` and
   `love.video` raise an error naming the function.
 * `love.joystick` reports no joysticks: `getJoysticks()` returns `{}` and

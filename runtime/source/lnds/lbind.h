@@ -10,6 +10,7 @@
 #define LNDS_LNDS_LBIND_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #include "lua/lauxlib.h"
 #include "lua/lua.h"
@@ -63,8 +64,33 @@ void lnds_open_filesystem(lua_State *L);
 void lnds_open_audio(lua_State *L);
 void lnds_open_nds(lua_State *L);
 
-// love.nds.audioStats() (implemented in l_audio.c).
+void lnds_open_sound(lua_State *L);
+
+// love.nds.audioStats() and love.nds.getMicLevel() (implemented in l_audio.c).
 int lnds_l_audioStats(lua_State *L);
+int lnds_l_getMicLevel(lua_State *L);
+
+// love.sound's SoundData (l_sound.c): mono PCM held inside the userdata, so
+// it counts against the Lua heap. 16-bit samples are int16_t, 8-bit samples
+// are signed bytes (the DS sound hardware's format).
+#define LNDS_SOUNDDATA_TNAME    "SoundData"
+
+typedef struct
+{
+    uint32_t count;             // samples
+    uint32_t rate;              // Hz
+    uint8_t bits;               // 8 or 16
+    uint8_t channels;           // always 1
+    uint8_t released;
+    uint8_t _pad;
+    int16_t data[];             // count samples (count bytes when bits == 8)
+} lnds_sounddata_t;
+
+// Push a new zeroed SoundData (raises a Lua error if it cannot be allocated).
+lnds_sounddata_t *lnds_sounddata_push(lua_State *L, uint32_t count, uint32_t rate, int bits);
+// The SoundData at idx, or NULL if the value is not one (raises an error if
+// it has been released).
+lnds_sounddata_t *lnds_sounddata_test(lua_State *L, int idx);
 
 // love.event state shared with love.mouse / love.touch (l_event.c).
 bool lnds_event_mouse(int *x, int *y);

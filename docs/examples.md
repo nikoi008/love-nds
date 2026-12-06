@@ -152,6 +152,21 @@ Sound effects and streamed music:
 `make_assets.py` regenerates the sounds (needs ffmpeg for the music). See
 [08-audio.md](08-audio.md).
 
+## Microphone (`examples/mic`)
+
+<img src="img/host/mic_260.png" width="256" alt="Microphone">
+
+Records with LÖVE's `RecordingDevice` and plays the recording back:
+
+* The bar is `love.nds.getMicLevel()`, the loudness of the last 1/60 s.
+* Hold A to record (up to 5 s), B plays it back, X at double speed, Y at
+  half speed. The middle shows the recording's waveform (here the host
+  build's simulated microphone, a steady tone).
+* Works in DS mode and DSi mode. In melonDS, white noise or WAV mic input
+  is only fed while the "Mic" hotkey is held.
+
+See [08-audio.md](08-audio.md#88-recording).
+
 ## Save (`examples/save`)
 
 A launch counter and a tap counter saved to the SD card with

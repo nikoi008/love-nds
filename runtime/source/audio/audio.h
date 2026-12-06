@@ -85,8 +85,35 @@ lnds_sample_t *lnds_sample_load(const char *path, const char **err);
 void lnds_sample_ref(lnds_sample_t *s);
 void lnds_sample_unref(lnds_sample_t *s);
 
+// A sample made from PCM in memory (a SoundData): mono, 8-bit signed or
+// 16-bit, `frames` samples at `rate` Hz. Returns NULL and a message in *err
+// on failure. The caller holds one reference.
+lnds_sample_t *lnds_sample_from_pcm(const void *pcm, uint32_t frames, int bits,
+                                    uint32_t rate, const char **err);
+
 // Read the header of a WavPack file.
 bool lnds_stream_probe(const char *path, lnds_stream_info_t *info, const char **err);
+
+// --- microphone --------------------------------------------------------------------------
+//
+// One recording at a time. The ARM7 fills a ring of signed 16-bit samples;
+// lnds_mic_read takes them out in order. At most `keep` samples are kept: if
+// the game reads less often, the oldest are dropped (LÖVE's RecordingDevice
+// buffer size).
+
+// Starts (or restarts) recording. False if there is no audio hardware, no
+// memory, or the rate is outside LNDS_MIC_RATE_MIN..LNDS_MIC_RATE_MAX.
+bool lnds_mic_start(uint32_t keep, uint32_t rate);
+void lnds_mic_stop(void);
+bool lnds_mic_recording(void);
+uint32_t lnds_mic_rate(void);
+// Samples waiting to be read (at most `keep`).
+uint32_t lnds_mic_available(void);
+// Copies up to `max` waiting samples into dst; returns how many.
+uint32_t lnds_mic_read(int16_t *dst, uint32_t max);
+// Loudness of the newest `n` samples (read or not): RMS scaled so that a
+// full-scale sine is 1, clamped to 0..1. 0 when not recording.
+float lnds_mic_level(uint32_t n);
 
 // --- sources -----------------------------------------------------------------------------
 

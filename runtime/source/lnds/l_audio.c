@@ -77,11 +77,45 @@ static bool is_file(const char *path)
 
 // --- Source methods ----------------------------------------------------------------
 
+static void map_source(lua_State *L, source_t *s)
+{
+    lua_rawgeti(L, LUA_REGISTRYINDEX, srcmap_ref);
+    lua_pushlightuserdata(L, &s->a);
+    lua_pushvalue(L, -3);
+    lua_rawset(L, -3);
+    lua_pop(L, 1);
+}
+
+// newSource(soundData): a static source playing a copy of the samples.
+static int new_source_from_sounddata(lua_State *L, lnds_sounddata_t *d)
+{
+    if (!lnds_audio_available())
+        return luaL_error(L, "love.audio.newSource: audio is not available: the ARM7 sound driver "
+                             "is not running");
+    const char *err = NULL;
+    lnds_sample_t *smp = lnds_sample_from_pcm(d->data, d->count, d->bits, d->rate, &err);
+    if (smp == NULL)
+        return luaL_error(L, "Could not create a Source from the SoundData: %s", err);
+    source_t *s = (source_t *)lua_newuserdatauv(L, sizeof(source_t), 0);
+    memset(s, 0, sizeof(*s));
+    luaL_setmetatable(L, SRC_TNAME);
+    lnds_asrc_init_static(&s->a, smp);
+    lnds_sample_unref(smp);
+    s->volume = 1;
+    s->pitch = 1;
+    s->pan = 0;
+    map_source(L, s);
+    return 1;
+}
+
 static int l_newSource(lua_State *L)
 {
+    lnds_sounddata_t *sd = lnds_sounddata_test(L, 1);
+    if (sd != NULL)
+        return new_source_from_sounddata(L, sd);
     if (lua_type(L, 1) != LUA_TSTRING)
-        return luaL_error(L, "love.audio.newSource: only file names are supported on love-nds "
-                             "(SoundData, Decoder and File objects are not)");
+        return luaL_error(L, "love.audio.newSource: only file names and SoundData are supported on "
+                             "love-nds (Decoder and File objects are not)");
     const char *name = lua_tostring(L, 1);
     const char *type = luaL_optstring(L, 2, "stream");
     if (strcmp(type, "static") != 0 && strcmp(type, "stream") != 0)
@@ -137,12 +171,7 @@ static int l_newSource(lua_State *L)
     s->pitch = 1;
     s->pan = 0;
     s->released = false;
-
-    lua_rawgeti(L, LUA_REGISTRYINDEX, srcmap_ref);
-    lua_pushlightuserdata(L, &s->a);
-    lua_pushvalue(L, -3);
-    lua_rawset(L, -3);
-    lua_pop(L, 1);
+    map_source(L, s);
     return 1;
 }
 
@@ -570,12 +599,6 @@ static int l_zero(lua_State *L)
     return 1;
 }
 
-static int l_emptyTable(lua_State *L)
-{
-    lua_newtable(L);
-    return 1;
-}
-
 // love.nds.audioStats(): what the ARM7 driver reports. underruns > 0 means the
 // decoder could not keep up; starved > 0 means the card was read too slowly.
 int lnds_l_audioStats(lua_State *L)
@@ -601,6 +624,167 @@ int lnds_l_audioStats(lua_State *L)
     return 1;
 }
 
+// --- RecordingDevice (the microphone) -----------------------------------------------------
+//
+// One device. start() hands the ARM7 a sample ring; getData()/stop() copy the
+// samples recorded since the last call into a new SoundData.
+
+#define REC_TNAME   "RecordingDevice"
+
+static int rec_ref = LUA_NOREF;         // the device userdata (same object every call)
+static int rec_bits = 16;
+static uint32_t rec_rate = 8000;
+
+static void check_rec(lua_State *L)
+{
+    luaL_checkudata(L, 1, REC_TNAME);
+}
+
+// start(samplecount = 8192, samplerate = 8000, bitdepth = 16, channels = 1)
+static int r_start(lua_State *L)
+{
+    check_rec(L);
+    lua_Integer count = luaL_optinteger(L, 2, 8192);
+    lua_Integer rate = luaL_optinteger(L, 3, 8000);
+    lua_Integer bits = luaL_optinteger(L, 4, 16);
+    lua_Integer channels = luaL_optinteger(L, 5, 1);
+    bool ok = count > 0 && channels == 1 && (bits == 8 || bits == 16) &&
+              rate >= LNDS_MIC_RATE_MIN && rate <= LNDS_MIC_RATE_MAX &&
+              lnds_mic_start((uint32_t)(count > 0x7FFFFFFF ? 0x7FFFFFFF : count), (uint32_t)rate);
+    if (ok)
+    {
+        rec_bits = (int)bits;
+        rec_rate = (uint32_t)rate;
+    }
+    lua_pushboolean(L, ok);
+    return 1;
+}
+
+// Push a SoundData with everything recorded since the last call, or nil.
+static int push_recorded(lua_State *L)
+{
+    uint32_t n = lnds_mic_recording() ? lnds_mic_available() : 0;
+    if (n == 0)
+    {
+        lua_pushnil(L);
+        return 1;
+    }
+    lnds_sounddata_t *d = lnds_sounddata_push(L, n, rec_rate, rec_bits);
+    if (rec_bits == 16)
+    {
+        d->count = lnds_mic_read(d->data, n);
+        return 1;
+    }
+    int16_t tmp[256];
+    int8_t *out = (int8_t *)d->data;
+    uint32_t done = 0;
+    while (done < n)
+    {
+        uint32_t k = lnds_mic_read(tmp, n - done < 256 ? n - done : 256);
+        if (k == 0)
+            break;
+        for (uint32_t i = 0; i < k; i++)
+            out[done + i] = (int8_t)(tmp[i] >> 8);
+        done += k;
+    }
+    d->count = done;
+    return 1;
+}
+
+static int r_getData(lua_State *L)
+{
+    check_rec(L);
+    return push_recorded(L);
+}
+
+static int r_stop(lua_State *L)
+{
+    check_rec(L);
+    push_recorded(L);
+    lnds_mic_stop();
+    return 1;
+}
+
+static int r_getSampleCount(lua_State *L)
+{
+    check_rec(L);
+    lua_pushinteger(L, lnds_mic_recording() ? lnds_mic_available() : 0);
+    return 1;
+}
+
+static int r_getSampleRate(lua_State *L)
+{
+    check_rec(L);
+    lua_pushinteger(L, rec_rate);
+    return 1;
+}
+
+static int r_getBitDepth(lua_State *L)
+{
+    check_rec(L);
+    lua_pushinteger(L, rec_bits);
+    return 1;
+}
+
+static int r_getChannelCount(lua_State *L)
+{
+    check_rec(L);
+    lua_pushinteger(L, 1);
+    return 1;
+}
+
+static int r_isRecording(lua_State *L)
+{
+    check_rec(L);
+    lua_pushboolean(L, lnds_mic_recording());
+    return 1;
+}
+
+static int r_getName(lua_State *L)
+{
+    check_rec(L);
+    lua_pushliteral(L, "Nintendo DS microphone");
+    return 1;
+}
+
+static const luaL_Reg rec_methods[] = {
+    { "start", r_start },
+    { "stop", r_stop },
+    { "getData", r_getData },
+    { "getSampleCount", r_getSampleCount },
+    { "getSampleRate", r_getSampleRate },
+    { "getBitDepth", r_getBitDepth },
+    { "getChannelCount", r_getChannelCount },
+    { "isRecording", r_isRecording },
+    { "getName", r_getName },
+    { NULL, NULL }
+};
+
+static int l_getRecordingDevices(lua_State *L)
+{
+    lua_newtable(L);
+    if (!lnds_audio_available())
+        return 1;
+    if (rec_ref == LUA_NOREF)
+    {
+        lua_newuserdatauv(L, 1, 0);
+        luaL_setmetatable(L, REC_TNAME);
+        rec_ref = luaL_ref(L, LUA_REGISTRYINDEX);
+    }
+    lua_rawgeti(L, LUA_REGISTRYINDEX, rec_ref);
+    lua_rawseti(L, -2, 1);
+    return 1;
+}
+
+// love.nds.getMicLevel(): loudness of the last 1/60 s of microphone input,
+// 0..1 (0 when not recording). A love-nds extension.
+int lnds_l_getMicLevel(lua_State *L)
+{
+    uint32_t n = lnds_mic_rate() / 60;
+    lua_pushnumber(L, lnds_mic_recording() ? (lua_Number)lnds_mic_level(n < 64 ? 64 : n) : 0);
+    return 1;
+}
+
 static const luaL_Reg audio_fns[] = {
     { "newSource", l_newSource },
     { "play", l_play },
@@ -611,7 +795,7 @@ static const luaL_Reg audio_fns[] = {
     { "getActiveSourceCount", l_getActiveSourceCount },
     { "isEffectsSupported", l_false },
     { "getMaxSourceEffects", l_zero },
-    { "getRecordingDevices", l_emptyTable },
+    { "getRecordingDevices", l_getRecordingDevices },
     { "setMixWithSystem", l_true },
     { NULL, NULL }
 };
@@ -641,6 +825,12 @@ void lnds_open_audio(lua_State *L)
 
     lnds_new_class(L, SRC_TNAME, source_methods, NULL);
     lnds_register_unsupported(L, "Source:", source_unsupported);
+    lua_pop(L, 1);
+
+    rec_ref = LUA_NOREF;                // a new lua_State: the device is created again
+    rec_bits = 16;
+    rec_rate = 8000;
+    lnds_new_class(L, REC_TNAME, rec_methods, NULL);
     lua_pop(L, 1);
 
     lnds_register(L, "audio", audio_fns, audio_unsupported);

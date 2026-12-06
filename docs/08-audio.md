@@ -152,6 +152,7 @@ shows in `love.nds.audioStats().underruns`.
 | ARM9 RAM | 32 KB input ring + 16 KB output rings (allocated at the first stream), ~2.5 KB of shared structures, plus the samples |
 | ARM7 | about 34 KB of code and 10 KB of data in its 64 KB work RAM (+32 KB shared WRAM); measured on the equivalent Raylib-DS ARM7 |
 | Decode load | depends on the file; see `underruns` |
+| Microphone (while recording) | a ring of 2 × the requested sample count (at least 2 KB, at most 256 KB); one ARM7 interrupt per sample (TIMER2) |
 
 ## 8.6 Verification
 
@@ -175,9 +176,72 @@ shows in `love.nds.audioStats().underruns`.
 
 * One music stream at a time; starting another stops the first.
 * Streamed sources can only `seek(0)`; effects can seek anywhere.
-* No effects, filters, positional audio, queued sources, or recording.
-  Those functions exist and raise an error that names them.
-* `love.sound`, `SoundData` and `Decoder` are not provided; `newSource`
-  takes file names.
+* No effects, filters, positional audio or queued sources. Those functions
+  exist and raise an error that names them.
+* `love.sound` has `SoundData` (mono, 8 or 16 bit) but no `Decoder`;
+  `newSoundData(file)` reads WAV files only. `newSource` takes file names and
+  SoundData.
+* Recording is mono, 4000–32768 Hz, from the one microphone (§8.8).
 * There is no MP3/OGG decoding on the DS: the ARM7 has no spare time for it
   (a software MP3 decoder would use most of it). lovends converts instead.
+
+## 8.8 Recording
+
+The microphone works as LÖVE's `RecordingDevice`, in DS mode and DSi mode:
+
+```lua
+local mic = love.audio.getRecordingDevices()[1]   -- nil if audio is unavailable
+mic:start(8192, 8000)            -- keep up to 8192 samples, 8000 Hz, 16 bit, mono
+...
+local sd = mic:getData()         -- SoundData with what arrived since the last call, or nil
+if sd then love.audio.newSource(sd):play() end
+local loud = love.nds.getMicLevel()   -- 0..1, the last 1/60 s (love-nds extension)
+```
+
+* `start(samplecount = 8192, samplerate = 8000, bitdepth = 16, channels = 1)`
+  returns `false` for stereo, bit depths other than 8 and 16, or rates
+  outside 4000–32768 Hz. `samplecount` is the buffer: if the game reads less
+  often, the oldest samples are dropped (at most 65536 are kept).
+* `getData()` returns everything since the last `getData()` (or `start()`)
+  as a SoundData, `stop()` returns the rest and stops, `getSampleCount()`
+  is how many are waiting. `getSampleRate`, `getBitDepth`,
+  `getChannelCount`, `isRecording`, `getName` as in LÖVE.
+* `love.nds.getMicLevel()` is the loudness of the newest 1/60 s, read or
+  not: the RMS level scaled so that a full-scale sine is 1, clamped to 0..1;
+  0 when not recording. Good enough for blowing or shouting games: keep a
+  recording running, ignore the data (it is dropped by itself), and compare
+  the level with a threshold.
+* `love.audio.newSource(soundData)` plays a copy of the samples as a static
+  effect (up to 1 MB). `love.sound.newSoundData(samples, rate, bits)` makes
+  one from scratch; `getSample`/`setSample` read and write -1..1 values.
+
+**How it works.** `RecordingDevice:start` allocates a ring of signed 16-bit
+samples and sends its address in a third mailbox (`lnds_ipc_t.mic`,
+applied when `ctl.mic_seq` changes). The ARM7 powers the microphone on and
+starts TIMER2 at the sample rate (TIMER0/1 are the music's sample counter,
+TIMER3 is libnds' clock; libnds' own `soundMicRecord` uses TIMER1, so it is
+not used). Each TIMER2 interrupt calls libnds' `micReadData16()`, which
+reads the touch screen controller's 12-bit microphone input in DS mode and
+the DSi microphone in DSi mode, stores the sample in the ring and publishes
+the count. The ARM9 copies out what arrived, invalidating the ring's cache
+lines first; the ring is twice the kept size, so the ARM7 never overwrites
+samples while they are being copied. Stopping frees the ring three frames
+later, after the ARM7 has stopped the timer.
+
+**Cost.** One interrupt per sample on the ARM7: about 8000 per second at the
+default rate. In DS mode each one is a short SPI transfer to the touch screen
+controller. Higher rates take ARM7 time from the music decoder: if music
+stutters while recording (`love.nds.audioStats().underruns` rises), record
+at 8000 Hz.
+
+**In melonDS.** Choose the microphone input in the emulator's settings. White
+noise and WAV-file input are only fed while the "Mic" hotkey is held; an
+external microphone is always on.
+
+**Verified:** the host build has a simulated microphone (a 440 Hz sine at a
+quarter of full scale; `LNDS_HOST_MIC=silent` makes it silent) and
+`tests/api/t_sound.lua` checks SoundData, `newSource(SoundData)`,
+RecordingDevice and the level. `examples/mic` records and plays back in
+melonDS 1.1 in DS and DSi mode (white-noise input). **Not yet verified:**
+real hardware (microphone gain, ARM7 load with music playing at the same
+time).
