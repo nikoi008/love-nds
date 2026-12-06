@@ -5,6 +5,7 @@
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <string.h>
 
 #include <nds.h>
 
@@ -48,6 +49,23 @@ void lnds_log(const char *fmt, ...)
     fputs(log_buf, stdout);
 }
 
+void lnds_log_nocash(const char *s)
+{
+    // Pieces of at most 119 characters (see log.h). nocashMessage() copies
+    // the string into its own buffer, so a stack buffer here is fine.
+    char piece[120];
+    size_t len = strlen(s);
+    while (len > 0)
+    {
+        size_t n = len < sizeof(piece) - 1 ? len : sizeof(piece) - 1;
+        memcpy(piece, s, n);
+        piece[n] = '\0';
+        nocashMessage(piece);
+        s += n;
+        len -= n;
+    }
+}
+
 void lnds_log_debug(const char *fmt, ...)
 {
     if (!log_debug_enabled)
@@ -58,7 +76,7 @@ void lnds_log_debug(const char *fmt, ...)
     vsnprintf(log_buf, sizeof(log_buf), fmt, ap);
     va_end(ap);
 
-    nocashMessage(log_buf);
+    lnds_log_nocash(log_buf);
 }
 
 void lnds_log_both(const char *fmt, ...)
@@ -71,5 +89,5 @@ void lnds_log_both(const char *fmt, ...)
     if (log_console != NULL)
         fputs(log_buf, stdout);
     if (log_debug_enabled)
-        nocashMessage(log_buf);
+        lnds_log_nocash(log_buf);
 }

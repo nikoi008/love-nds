@@ -50,6 +50,8 @@ def cmd_build(a):
         cfg.strip_originals = True
     if a.truecolor:
         cfg.truecolor = True
+    if a.dsi_only:
+        cfg.dsi_only = True
     out = a.output or (os.path.basename(os.path.abspath(a.game)) + ".nds")
     runtime = find_runtime(a.runtime)
     print("runtime %s" % runtime)
@@ -81,7 +83,9 @@ def cmd_info(a):
     with open(a.rom, "rb") as f:
         rom = ndsrom.Rom.parse(f.read())
     print("title:  %r" % ndsrom.banner_title(rom.banner))
-    print("arm9:   %d B   arm7: %d B   dsi: %s" % (len(rom.arm9), len(rom.arm7), bool(rom.twl)))
+    print("arm9:   %d B   arm7: %d B   dsi: %s%s" % (
+        len(rom.arm9), len(rom.arm7), bool(rom.twl),
+        "  (DSi only)" if ".lovends/dsi-only" in rom.files else ""))
     for p in rom.order:
         print("  %8d  %s" % (len(rom.files[p]), p))
     return 0
@@ -114,6 +118,9 @@ def main(argv=None):
                    help="do not keep the original images next to the converted ones")
     b.add_argument("--truecolor", action="store_true",
                    help="use 16-bit textures instead of quantising >256-colour images")
+    b.add_argument("--dsi-only", action="store_true",
+                   help="make a DSi-only ROM: uses the DSi's 16 MB (Lua heap up to ~12 MB) "
+                        "and shows an error instead of running in DS mode")
     b.set_defaults(fn=cmd_build)
     s = sub.add_parser("stage", help="convert assets only")
     s.add_argument("game")

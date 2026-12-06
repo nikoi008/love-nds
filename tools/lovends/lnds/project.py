@@ -98,6 +98,7 @@ class Config:
         self.strip_originals = False
         self.keep_font_files = False
         self.truecolor = False
+        self.dsi_only = False       # runs only in DSi mode (more RAM), see build()
 
 
 def _glob_match(path, patterns):
@@ -113,7 +114,7 @@ def load_config(game_dir):
         with open(jpath, encoding="utf-8") as f:
             j = json.load(f)
         for key in ("title", "subtitle", "author", "icon", "font_charset",
-                    "strip_originals", "keep_font_files", "truecolor"):
+                    "strip_originals", "keep_font_files", "truecolor", "dsi_only"):
             if key in j:
                 setattr(c, key, j[key])
         c.fonts = {k: list(v) for k, v in j.get("fonts", {}).items()}
@@ -363,6 +364,20 @@ def build(game_dir, runtime_rom, out_path, cfg=None, stage_dir=None):
         report.add("c     runtime with the inline C: %s" % runtime_rom)
     with open(runtime_rom, "rb") as f:
         rom = ndsrom.Rom.parse(f.read())
+    if cfg.dsi_only:
+        if not rom.twl:
+            raise SystemExit("error: --dsi-only needs a runtime ROM with DSi sections; "
+                             "%s has none" % os.path.basename(runtime_rom))
+        if b"This game needs DSi mode" not in rom.arm9:
+            report.warn("%s was built before DSi-only support: the game will not refuse DS "
+                        "mode and keeps the 2 MB Lua heap. Rebuild the runtime and package "
+                        "again" % os.path.basename(runtime_rom))
+        # The runtime refuses to start in DS mode when this file exists;
+        # the header's unit code tells DSi-aware loaders (TWiLight Menu++)
+        # to start the game in DSi mode.
+        files[".lovends/dsi-only"] = b"1\n"
+        rom.unit_code = ndsrom.UNIT_DSI_ONLY
+        report.add("dsi   DSi-only ROM: refuses DS mode, Lua heap up to ~12 MB")
     banner = make_banner(game_dir, cfg)
     if report.has_audio and b"LNDS-AUDIO-1" not in rom.arm9:
         report.warn("this game has sounds, but %s was built before audio support: its love.audio "

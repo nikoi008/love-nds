@@ -25,6 +25,9 @@ HMAC_KEY = bytes.fromhex(
     "8F6D633CFE22CA9220889723D2CFAEC232678DFECA836498ACFD3E3787465824")
 
 ALIGN = 0x200
+UNIT_DS = 0x00
+UNIT_HYBRID = 0x02         # header 0x012: runs on DS and DSi (what BlocksDS builds)
+UNIT_DSI_ONLY = 0x03       # DSi exclusive
 TWL_ALIGN = 0x400      # ndstool puts the DSi binaries on 1 KB boundaries (checked with
                        # ndstool 1.21.1 at nine different ROM sizes)
 BANNER_SIZE_V103 = 0x23C0
@@ -89,6 +92,14 @@ class Rom:
             r.banner = data[bo:bo + size]
         r.files, r.order = _read_fs(data, _u32(data, 0x40), _u32(data, 0x48), _u32(data, 0x4C))
         return r
+
+    @property
+    def unit_code(self):
+        return self.header[0x12]
+
+    @unit_code.setter
+    def unit_code(self, value):
+        self.header[0x12] = value
 
     @property
     def twl(self):

@@ -3,7 +3,8 @@
 ## 4.1 Ownership rules
 
 * **Lua heap:** a custom `lua_Alloc` (`core/lheap.c`) with a hard cap (2 MB,
-  `LNDS_LUA_HEAP_CAP`) and running/peak counters.
+  `LNDS_LUA_HEAP_CAP`; about 12 MB in DSi mode, see §4.4) and running/peak
+  counters.
   * A refused allocation becomes a normal Lua out-of-memory error, shown on
     the error screen. The rest of the runtime keeps working.
   * The counters are read by `love.nds.getMemory()`.
@@ -102,3 +103,34 @@ What a texture costs (texels + palette):
 is up to the game: `:release()` old images when a scene changes. lovends
 prints every image's cost. Remember that each loaded texture also costs
 the same amount of main RAM (§4.1).
+
+## 4.4 DSi mode (16 MB)
+
+In DSi mode malloc reaches the whole 16 MB of main RAM by itself (BlocksDS
+sizes the heap at start-up). The runtime then raises the Lua heap cap
+(`lnds_plat_lua_heap_cap`, `core/plat_ds.c`) to the malloc heap minus a 3 MB
+reserve for the C side, in whole 256 KB steps: about **12 MB**. In DS mode
+it stays at 2 MB. `love.nds.getMemory()` returns the cap in effect.
+
+What does not grow: VRAM (textures stay at 256 KB, §4.3), the 1 MB limit
+for one sound effect, ITCM and DTCM.
+
+A game is in DSi mode only when the loader starts it that way: from the SD
+card through TWiLight Menu++ (DSi mode on), Unlaunch or hiyaCFW, or on a 3DS
+in DSi mode. A DS-mode flashcart (R4 and similar) always starts it in DS
+mode, even on a DSi.
+
+A game that relies on the extra memory should be built with
+`lovends.py build --dsi-only` (or `"dsi_only": true` in `lovends.json`):
+
+* the ROM header's unit code becomes 3 (DSi only), so DSi-aware loaders
+  start it in DSi mode;
+* the packager adds `.lovends/dsi-only` to NitroFS, and the runtime shows an
+  error ("This game needs DSi mode") instead of starting in DS mode, rather
+  than running out of memory later.
+
+Without the flag a game runs everywhere, and gets the larger cap whenever it
+happens to run in DSi mode: keep such a game under 2 MB, or check
+`love.nds.isDSi()`. The host test build simulates DSi mode with
+`LNDS_HOST_DSI=1` (12 MB cap). Test ROM: `tests/dsiram` (fills the heap and
+shows the cap).

@@ -29,6 +29,11 @@ void lnds_plat_set_sleep_enabled(bool enabled);
 // Running in DSi mode (more RAM, faster CPU and SD access available).
 bool lnds_plat_is_dsi(void);
 
+// Hard cap for the Lua heap, in bytes (core/lheap.h). DS mode: the fixed
+// LNDS_LUA_HEAP_CAP (2 MB). DSi mode: the 16 MB heap minus a reserve for
+// textures, sounds, canvases and malloc slack (docs/04-memory.md).
+size_t lnds_plat_lua_heap_cap(void);
+
 // Battery state as a LÖVE PowerState string ("battery", "charging",
 // "charged", "unknown"); *percent gets 0..100 or -1 if unknown.
 const char *lnds_plat_power(int *percent);

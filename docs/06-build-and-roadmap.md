@@ -91,6 +91,7 @@ game with sounds is packaged against it.
   "strip_originals": false,
   "keep_font_files": false,
   "truecolor": false,
+  "dsi_only": false,
   "audio": { "sfx_rate": 22050, "music_rate": 32000, "stream": ["music/*"] }
 }
 ```
@@ -99,6 +100,9 @@ game with sounds is packaged against it.
   characters.
 * Image `alpha` is `"auto"`, `"smooth"` (A3I5/A5I3) or `"binary"`.
   `dither` is a boolean.
+* `dsi_only` (or `build --dsi-only`) makes a DSi-only ROM: the Lua heap can
+  grow to about 12 MB, and the game shows an error in DS mode. See
+  [04-memory.md](04-memory.md#44-dsi-mode-16-mb).
 
 ## 6.3 Runtime build (BlocksDS)
 

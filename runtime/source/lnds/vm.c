@@ -10,6 +10,7 @@
 #include "audio/audio.h"
 #include "core/lheap.h"
 #include "core/log.h"
+#include "core/plat.h"
 #include "fs/fs.h"
 #include "lnds/lbind.h"
 #include "lnds/vm.h"
@@ -184,6 +185,18 @@ static bool run_file(const char *name)
 lnds_vm_status_t lnds_vm_boot(void)
 {
     err_buf[0] = '\0';
+
+    // lovends build --dsi-only writes this marker (docs/getting-started.md).
+    lnds_fs_info_t dsi_info;
+    if (!lnds_plat_is_dsi() && lnds_fs_info(".lovends/dsi-only", &dsi_info))
+    {
+        set_error("This game needs DSi mode.\n\n"
+                  "It uses the DSi's extra memory, so it does not run on a DS "
+                  "or from a DS-mode flashcart (R4 and similar). Start it on a "
+                  "DSi or 3DS from the SD card, for example with TWiLight "
+                  "Menu++ with DSi mode on.");
+        return LNDS_VM_ERROR;
+    }
     lnds_lheap_reset();
     L = lua_newstate(lnds_lheap_alloc, NULL);
     if (L == NULL)

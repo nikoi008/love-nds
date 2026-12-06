@@ -5,6 +5,7 @@
 #include <stdlib.h>
 
 #include "core/lheap.h"
+#include "core/plat.h"
 
 static lnds_lheap_stats_t st = { 0, 0, LNDS_LUA_HEAP_CAP, 0 };
 
@@ -13,7 +14,7 @@ void lnds_lheap_reset(void)
     st.used = 0;
     st.peak = 0;
     st.refused = 0;
-    st.cap = LNDS_LUA_HEAP_CAP;
+    st.cap = lnds_plat_lua_heap_cap();     // 2 MB, more in DSi mode
 }
 
 const lnds_lheap_stats_t *lnds_lheap_stats(void)

@@ -7,6 +7,7 @@
 #include <nds.h>
 #include <fat.h>
 
+#include "core/lheap.h"
 #include "core/log.h"
 #include "core/plat.h"
 #include "gfx/cv_vram.h"
@@ -72,6 +73,23 @@ void lnds_plat_set_sleep_enabled(bool enabled)
 bool lnds_plat_is_dsi(void)
 {
     return isDSiMode();
+}
+
+// What the C side keeps outside the Lua heap in DSi mode: texture RAM copies,
+// sound effects, music buffers, canvases, malloc overhead (docs/04-memory.md
+// 4.2 adds up to about 1.5 MB on the DS; DSi games may load more sounds).
+#define DSI_C_RESERVE   (3u * 1024u * 1024u)
+
+size_t lnds_plat_lua_heap_cap(void)
+{
+    if (!isDSiMode())
+        return LNDS_LUA_HEAP_CAP;
+    // malloc grows from the heap start up to the limit: 16 MB minus the
+    // program image and libnds' reserved area in DSi mode.
+    size_t total = (size_t)((uintptr_t)getHeapLimit() - (uintptr_t)getHeapStart());
+    size_t cap = total > DSI_C_RESERVE ? total - DSI_C_RESERVE : 0;
+    cap &= ~(size_t)(256u * 1024u - 1u);       // whole 256 KB steps
+    return cap > LNDS_LUA_HEAP_CAP ? cap : LNDS_LUA_HEAP_CAP;
 }
 
 const char *lnds_plat_power(int *percent)

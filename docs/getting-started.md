@@ -88,7 +88,9 @@ Other packager commands:
 | `lovends.py info ROM.nds` | list the files and banner of a ROM |
 
 `build` also takes `--title`, `--author`, `--icon`, `--runtime` (use another
-runtime ROM), `--strip-originals` and `--truecolor`. The packager prints a
+runtime ROM), `--strip-originals`, `--truecolor` and `--dsi-only` (a ROM
+that uses the DSi's extra memory and refuses to start in DS mode, see
+[04-memory.md](04-memory.md#44-dsi-mode-16-mb)). The packager prints a
 report of every converted image and font, with warnings for anything that
 was approximated or does not fit.
 
@@ -136,7 +138,8 @@ start it from:
 
 * a **DS flashcart** (R4-style cards and similar). The card's menu patches
   the ROM for SD access (DLDI) on start-up.
-* **TWiLight Menu++** on a DSi or 3DS (DS mode).
+* **TWiLight Menu++** on a DSi or 3DS (DS mode, or DSi mode for the extra
+  memory; games built with `--dsi-only` need DSi mode).
 
 Saves go to `/love/data/<game name>/` on the same SD card.
 

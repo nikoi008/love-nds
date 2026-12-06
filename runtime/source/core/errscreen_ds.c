@@ -46,7 +46,6 @@ void lnds_errscreen_show(const char *title, const char *msg,
     lnds_plat_set_main_screen(false);       // the error text goes on the top screen
 
     lnds_log_debug("%s\n", title);
-    nocashMessage(msg);
 
     // Anything the game printed to the bottom console is still buffered.
     fflush(stdout);
@@ -65,6 +64,7 @@ void lnds_errscreen_show(const char *title, const char *msg,
     // stdout is buffered: flush before switching consoles, or the tail of
     // the message ends up on the bottom screen.
     fflush(stdout);
+    lnds_log_nocash(msg);       // not nocashMessage(): see core/log.h
 
     // Bottom screen: controls.
     consoleSelect(lnds_log_get_console());

@@ -34,4 +34,11 @@ void lnds_log_debug(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 // Log to both sinks.
 void lnds_log_both(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
+// Send a string of any length to the no$gba debug log (DS build only).
+// libnds' nocashMessage() must not get 120 or more characters: its NUL
+// terminator then lands on its own `pop {r4}` instruction, which breaks
+// that call and every later one (the caller's r4 is clobbered; seen as
+// error messages cut at 120 characters). This sends it in shorter pieces.
+void lnds_log_nocash(const char *s);
+
 #endif // LNDS_CORE_LOG_H

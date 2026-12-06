@@ -3,7 +3,8 @@
 // love-nds: capped Lua allocator.
 //
 // Lua gets its memory from newlib malloc, but through a counter with a hard
-// cap (LNDS_LUA_HEAP_CAP, default 2 MB, see docs/04-memory.md). A refused
+// cap (LNDS_LUA_HEAP_CAP, default 2 MB, in DSi mode about 12 MB: see
+// lnds_plat_lua_heap_cap and docs/04-memory.md). A refused
 // allocation makes Lua raise a normal "not enough memory" error, which goes
 // to the error screen instead of corrupting the rest of the runtime (VRAM
 // staging buffers, audio, newlib internals).

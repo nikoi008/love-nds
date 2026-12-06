@@ -8,11 +8,13 @@
 
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
 #include "core/clock.h"
 #include "core/errscreen.h"
+#include "core/lheap.h"
 #include "core/log.h"
 #include "core/plat.h"
 #include "gfx/cv_vram.h"
@@ -107,9 +109,18 @@ void lnds_plat_set_sleep_enabled(bool enabled)
     sleep_enabled = enabled;
 }
 
+// LNDS_HOST_DSI=1 in the environment simulates DSi mode (DSi-only games,
+// the larger Lua heap). The host has no DS memory map: the DSi cap is the
+// value a DSi build reports for the current program image, roughly.
 bool lnds_plat_is_dsi(void)
 {
-    return false;
+    const char *e = getenv("LNDS_HOST_DSI");
+    return e != NULL && e[0] == '1';
+}
+
+size_t lnds_plat_lua_heap_cap(void)
+{
+    return lnds_plat_is_dsi() ? (size_t)12u * 1024u * 1024u : LNDS_LUA_HEAP_CAP;
 }
 
 const char *lnds_plat_power(int *percent)

@@ -340,7 +340,7 @@ In melonDS, saving needs an emulated SD card
 | `setDualScreen(on)`, `isDualScreen()` | draw on both screens, see below. Off by default |
 | `setDualInterval(n)`, `getDualInterval()`, `redrawBottom()` | how often the bottom screen is drawn in dual-screen mode, see below |
 | `getDrawScreen()` | 0 (top) or 1 (bottom): the screen being drawn, inside `love.draw` / `love.draw_screen_1` |
-| `getMemory()` | Lua heap used, peak, cap (bytes) |
+| `getMemory()` | Lua heap used, peak, cap (bytes). The cap is 2 MB, about 12 MB in DSi mode ([04-memory.md](04-memory.md#44-dsi-mode-16-mb)) |
 | `getCPU()` | µs spent in the last frame's update + draw |
 | `console(text)` | write to the bottom-screen console (ANSI cursor codes work) |
 | `isDSi()` | running in DSi mode |
