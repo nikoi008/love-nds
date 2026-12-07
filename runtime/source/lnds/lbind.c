@@ -38,6 +38,19 @@ lnds_fix16 lnds_tofix(lua_Number v)
     return tofix(v);
 }
 
+// lua_lnds_tonumbers only takes positive (absolute) stack indices. Bindings
+// also pass relative ones (-1: a value just pushed, e.g. a table element
+// from lua_rawgeti): those are made absolute here. Pseudo-indices (upvalues,
+// the registry) give 0, which means "use the ordinary path".
+static inline int abs_index(lua_State *L, int idx)
+{
+    if (idx > 0)
+        return idx;
+    if (idx > LUA_REGISTRYINDEX)
+        return lua_gettop(L) + idx + 1;
+    return 0;
+}
+
 // Integers are clamped to +-32767, floats converted by tofix (the same
 // values for integral floats). The argument's own type is read, so a float
 // argument costs no float-to-integer test (that is a soft-float floor).
@@ -45,7 +58,8 @@ LNDS_HOT(lnds_checkfix) lnds_fix16 lnds_checkfix(lua_State *L, int idx)
 {
     lua_LndsNumber v;
     unsigned isint;
-    if (lua_lnds_tonumbers(L, idx, 1, &v, &isint, NULL) == 1)
+    int a = abs_index(L, idx);
+    if (a > 0 && lua_lnds_tonumbers(L, a, 1, &v, &isint, NULL) == 1)
         return isint ? int_tofix(v.i) : tofix(v.n);
     return tofix(luaL_checknumber(L, idx));     // strings, errors
 }
@@ -53,19 +67,21 @@ LNDS_HOT(lnds_checkfix) lnds_fix16 lnds_checkfix(lua_State *L, int idx)
 LNDS_HOT(lnds_checkfixn) void lnds_checkfixn(lua_State *L, int idx, int n, lnds_fix16 *out)
 {
     lua_LndsNumber v[8];
-    unsigned isint;
-    int k = lua_lnds_tonumbers(L, idx, n, v, &isint, NULL);
+    unsigned isint = 0;
+    int a = abs_index(L, idx);
+    int k = a > 0 ? lua_lnds_tonumbers(L, a, n, v, &isint, NULL) : 0;
     for (int i = 0; i < k; i++)
         out[i] = ((isint >> i) & 1) ? int_tofix(v[i].i) : tofix(v[i].n);
     for (int i = k; i < n; i++)
-        out[i] = lnds_checkfix(L, idx + i);
+        out[i] = lnds_checkfix(L, a > 0 ? a + i : idx + i);
 }
 
 LNDS_HOT(lnds_optfix) lnds_fix16 lnds_optfix(lua_State *L, int idx, lnds_fix16 def)
 {
     lua_LndsNumber v;
     unsigned isint;
-    if (lua_lnds_tonumbers(L, idx, 1, &v, &isint, NULL) == 1)
+    int a = abs_index(L, idx);
+    if (a > 0 && lua_lnds_tonumbers(L, a, 1, &v, &isint, NULL) == 1)
         return isint ? int_tofix(v.i) : tofix(v.n);
     if (lua_isnoneornil(L, idx))
         return def;

@@ -28,6 +28,7 @@
 #include "gfx/cv_vram.h"
 #include "gfx/r3d.h"
 #include "gfx/r3d_hw.h"
+#include "gfx/tvram.h"
 #include "host.h"
 
 #define W R3D_SCREEN_W
@@ -57,14 +58,21 @@ typedef struct
     bool alias;             // texels belong to a canvas
     r3d_fmt_t fmt;
     int w, h;
-    uint8_t *texels;
-    uint16_t pal[256];
+    uint8_t *texels;        // in tex_vram (or a canvas bank)
+    const uint8_t *pal;     // in pal_vram, RGB555 little-endian; NULL: none
     int npal;
     bool c0t;
     unsigned flags;
 } stex_t;
 
 static stex_t texs[MAX_TEX];
+
+// Texture memory, modelled like the DS (gfx/tvram.h): 256 KB of texels and
+// 64 KB of palettes, allocated and compacted by the same code. Textures
+// sample from here, so a texture whose data or address is wrong after a
+// compaction shows wrong pixels in host screenshots too.
+static uint8_t tex_vram[TVRAM_TEX_SIZE];
+static uint8_t pal_vram[TVRAM_PAL_SIZE];
 
 // Polygons of the frame being built. Twice the hardware limit, so overflows
 // are detected instead of overwriting memory.
@@ -263,27 +271,77 @@ void r3d_hw_vertex(int16_t x, int16_t y)
 
 // --- textures ----------------------------------------------------------------
 
+static unsigned pal_align(r3d_fmt_t fmt)
+{
+    return fmt == R3D_FMT_PAL4 ? 8u : 16u;
+}
+
+static void on_move(int pool, int name, unsigned from, unsigned to, unsigned bytes,
+                    void *user)
+{
+    (void)user;
+    uint8_t *base = pool == TVRAM_PAL ? pal_vram : tex_vram;
+    memmove(base + to, base + from, bytes);
+    // What the DS does with its texture parameters: point at the new place.
+    if (pool == TVRAM_PAL)
+        texs[name].pal = pal_vram + to;
+    else
+        texs[name].texels = tex_vram + to;
+}
+
+static int alloc_vram(int pool, int name, unsigned bytes, unsigned align)
+{
+    int off = tvram_alloc(pool, name, bytes, align);
+    if (off < 0 && tvram_compaction_helps(pool, bytes, align))
+    {
+        tvram_compact(pool, on_move, NULL);
+        off = tvram_alloc(pool, name, bytes, align);
+    }
+    return off;
+}
+
 int r3d_hw_tex_create(r3d_fmt_t fmt, int w, int h, const void *texels,
                       const uint16_t *pal, int npal, unsigned flags)
 {
-    for (int i = 1; i < MAX_TEX; i++)
+    if (texels == NULL)
+        return 0;
+    if (npal > 256)
+        npal = 256;
+    if (pal == NULL)
+        npal = 0;
+    // Same name range as the DS (below the canvas names).
+    for (int i = 1; i < CV_NAME_BASE; i++)
     {
         if (texs[i].used)
             continue;
         stex_t *t = &texs[i];
-        size_t bytes = (size_t)w * (size_t)h * (size_t)r3d_fmt_bpp(fmt) / 8;
-        t->texels = malloc(bytes);
-        if (t->texels == NULL)
+        unsigned bytes = (unsigned)w * (unsigned)h * (unsigned)r3d_fmt_bpp(fmt) / 8u;
+        int toff = alloc_vram(TVRAM_TEX, i, bytes, 8);
+        if (toff < 0)
             return 0;
+        int poff = -1;
+        if (npal > 0)
+        {
+            poff = alloc_vram(TVRAM_PAL, i, (unsigned)npal * 2u, pal_align(fmt));
+            if (poff < 0)
+            {
+                tvram_free(TVRAM_TEX, i);
+                return 0;
+            }
+        }
+        memset(t, 0, sizeof(*t));
+        t->texels = tex_vram + toff;
         memcpy(t->texels, texels, bytes);
+        if (poff >= 0)
+        {
+            t->pal = pal_vram + poff;
+            memcpy(pal_vram + poff, pal, (size_t)npal * 2);
+        }
         t->used = true;
         t->fmt = fmt;
         t->w = w;
         t->h = h;
-        t->npal = npal > 256 ? 256 : npal;
-        memset(t->pal, 0, sizeof(t->pal));
-        if (pal != NULL && t->npal > 0)
-            memcpy(t->pal, pal, (size_t)t->npal * 2);
+        t->npal = npal;
         t->c0t = (flags & R3D_TEX_COLOR0) != 0;
         t->flags = flags;
         cur_tex = i;
@@ -298,7 +356,11 @@ void r3d_hw_tex_delete(int name)
     if (name <= 0 || name >= MAX_TEX || !texs[name].used)
         return;
     if (!texs[name].alias)
-        free(texs[name].texels);
+    {
+        tvram_free(TVRAM_TEX, name);
+        tvram_free(TVRAM_PAL, name);
+        // Freed memory keeps its old contents, as on the DS.
+    }
     memset(&texs[name], 0, sizeof(texs[name]));
     cv_tex_remove(name);
 }
@@ -308,6 +370,9 @@ void r3d_hw_tex_reset(void)
     for (int i = 1; i < MAX_TEX; i++)
         r3d_hw_tex_delete(i);
     cv_tex_reset();
+    tvram_reset();
+    memset(tex_vram, 0xCD, sizeof(tex_vram));   // never-written memory shows as garbage
+    memset(pal_vram, 0xCD, sizeof(pal_vram));
 }
 
 // --- canvas textures (gfx/cv_vram.h) ------------------------------------------
@@ -447,7 +512,10 @@ static void sample(const stex_t *t, int tx, int ty, uint16_t *rgb, int *a)
     if (idx == 0 && t->c0t && (t->fmt == R3D_FMT_PAL4 || t->fmt == R3D_FMT_PAL16 ||
                                t->fmt == R3D_FMT_PAL256))
         *a = 0;
-    *rgb = t->pal[idx] & 0x7FFF;
+    // Like the hardware, an index past the palette reads whatever follows it.
+    *rgb = 0;
+    if (t->pal != NULL && (size_t)(t->pal - pal_vram) + 2 * idx + 1 < TVRAM_PAL_SIZE)
+        *rgb = (uint16_t)(t->pal[2 * idx] | (t->pal[2 * idx + 1] << 8)) & 0x7FFF;
 }
 
 // --- rasteriser --------------------------------------------------------------

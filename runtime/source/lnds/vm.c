@@ -13,6 +13,7 @@
 #include "core/plat.h"
 #include "fs/fs.h"
 #include "lnds/lbind.h"
+#include "lnds/lgfx.h"
 #include "lnds/vm.h"
 
 static lua_State *L;
@@ -291,6 +292,7 @@ lua_State *lnds_vm_state(void)
 
 void lnds_vm_close(void)
 {
+    lnds_camera_shutdown();         // no camera DMA into the canvas lua_close frees
     if (L != NULL)
         lua_close(L);               // collects the Sources: their voices stop
     L = NULL;

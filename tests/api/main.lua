@@ -8,7 +8,7 @@ local T = require("tlib")
 
 local suites = {
     "t_compat", "t_graphics", "t_canvas", "t_image", "t_font", "t_math", "t_filesystem",
-    "t_audio", "t_sound", "t_input", "t_event", "t_timer", "t_system",
+    "t_audio", "t_sound", "t_input", "t_event", "t_timer", "t_system", "t_camera",
 }
 
 local results
@@ -19,6 +19,7 @@ function love.load()
     end
     require("t_event").arm()
     require("t_sound").arm()
+    require("t_camera").arm()
     results = T.summary()
     print(results)
     love.nds.console("\x1b[2J" .. results .. "\n")
@@ -31,6 +32,7 @@ function love.update()
     if frames == 3 then
         T.run_suite("t_event_after_frame", require("t_event").after_frame)
         T.run_suite("t_sound_after_frame", require("t_sound").after_frame)
+        T.run_suite("t_camera_after_frame", require("t_camera").after_frame)
         results = T.summary()
         love.nds.console("\x1b[2J" .. results .. "\n")
         print(results)

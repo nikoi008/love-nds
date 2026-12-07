@@ -99,6 +99,11 @@ static inline void r3d_hw_color(uint16_t rgb15)
         glColor(rgb15);
 }
 
+// The texture and palette parameters of each texture name below
+// CV_NAME_BASE (r3d_hw_ds.c). Name 0 is "no texture": both 0.
+extern uint32_t r3d_hw_tex_param[CV_NAME_BASE];
+extern uint16_t r3d_hw_tex_pal[CV_NAME_BASE];
+
 static inline void r3d_hw_bind(int tex_name)
 {
     if (r3d_cv_on)
@@ -106,7 +111,10 @@ static inline void r3d_hw_bind(int tex_name)
     else if (tex_name >= CV_NAME_BASE)
         cv_vram_bind(tex_name);
     else
-        glBindTexture(0, tex_name);
+    {
+        GFX_TEX_FORMAT = r3d_hw_tex_param[tex_name];
+        GFX_PAL_FORMAT = r3d_hw_tex_pal[tex_name];
+    }
 }
 
 static inline void r3d_hw_begin_quads(void)

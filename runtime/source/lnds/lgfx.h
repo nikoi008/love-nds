@@ -105,4 +105,17 @@ void lnds_canvas_end_frame(lua_State *L);       // a canvas left as target goes 
 void lnds_canvas_unset(lua_State *L);           // the same, quietly (love.graphics.reset)
 void lnds_canvas_flush(void);                   // copy changed canvases to texture memory
 
+// Push a new w x h Canvas, as love.graphics.newCanvas(w, h) does, and return
+// its bitmap. Code that writes the bitmap marks the rows it changed in
+// dirty_y0..dirty_y1 (widening them), and the next flush uploads them.
+#include "gfx/cv.h"
+cv_target_t *lnds_canvas_new(lua_State *L, int w, int h);
+
+// love.nds.camera (l_camera.c): registers into the love.nds table at the top
+// of the stack; update() runs once per frame before lnds_canvas_flush;
+// shutdown() stops the camera before the lua_State (and its canvas) goes.
+void lnds_camera_register(lua_State *L);
+void lnds_camera_update(void);
+void lnds_camera_shutdown(void);
+
 #endif // LNDS_LNDS_LGFX_H

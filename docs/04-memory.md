@@ -11,9 +11,12 @@
 * **Images and fonts:** Lua userdata that own their VRAM (§2.4 of the
   architecture document). VRAM is freed by `:release()` or the garbage
   collector.
-  * When VRAM is full, the loader collects garbage once and retries. If it
-    still does not fit, `newImage` / `newFont` raise "out of texture memory"
-    (a Lua error). Nothing is evicted or swapped out automatically.
+  * When the free texture memory is split into holes that are each too
+    small, the runtime compacts it automatically and the load succeeds
+    (§4.3.1). When VRAM is really full, the loader collects garbage once
+    and retries. If it still does not fit, `newImage` / `newFont` raise
+    "out of texture memory" (a Lua error). Nothing is evicted or swapped
+    out automatically.
   * Glyph tables, about 16 bytes per glyph, are allocated with malloc and
     freed with the font.
 * **Loading:** images and fonts are loaded when `newImage` / `newFont` is
@@ -103,6 +106,80 @@ What a texture costs (texels + palette):
 is up to the game: `:release()` old images when a scene changes. lovends
 prints every image's cost. Remember that each loaded texture also costs
 the same amount of main RAM (§4.1).
+
+**The DSi camera** (`love.nds.camera.open`) is a 256×192 canvas: 96 KB of
+the 128 KB canvas slot in banks C/D, so at most one more small canvas fits
+(up to 32 KB, e.g. 128×128) while it is open, and dual-screen mode cannot
+be used with it. In main RAM it takes the canvas bitmap (128 KB, the
+texture is 256×256) plus a 96 KB buffer the camera's DMA fills; DSi mode
+has plenty of both. `close()` frees the buffer; the canvas goes like any
+canvas (`:release()`, or when nothing refers to it).
+
+### 4.3.1 Texture memory: fragmentation and compaction
+
+The runtime manages texture memory itself (`gfx/tvram.c`, used by
+`gfx/r3d_hw_ds.c` and by the host build). libnds' GL allocator
+(`glTexImage2D` / `glColorTable`) is not used: it never moves a texture, so
+free memory could end up split into holes that are each too small for a
+new image although they would be enough together.
+
+* **Two pools:** texels in banks A+B (256 KB, one address range across
+  both banks) and palettes in bank E (64 KB). Each image or font atlas
+  takes one block in each (a direct-colour image has no palette). Blocks
+  are 8-byte multiples; palettes are 8-byte aligned for 4-colour images
+  and 16-byte aligned otherwise (the hardware's palette address units).
+* **Allocation** is first-fit over the free space between live blocks.
+  `:release()` (or the garbage collector) gives the block back at once, and
+  neighbouring free space merges by itself.
+* **Fragmentation:** after images of different sizes have been loaded and
+  released, the free memory can be spread over many holes. Example (the
+  `tests/vramfrag` test): 118 KB free, but no hole larger than 16 KB, and a
+  256×256 image needs 64 KB.
+* **Automatic compaction:** when a texel or palette block does not fit in
+  any hole but the free space in total is enough, the runtime slides every
+  live block of that pool down to the lowest address it can take, so all
+  the free space becomes one block at the end, then places the new one.
+  Each moved texture's texture parameters (the VRAM address in
+  `TEXIMAGE_PARAM`, or the palette base) are updated in the table that
+  drawing uses, so texture names, `Image` and `Font` objects, quads and
+  sprite batches all stay valid. Nothing changes for the game.
+* **When:** only inside `newImage` / `newFont` (or any other call that
+  creates a texture) when the allocation would otherwise fail; never
+  periodically and never while drawing. If even the compacted pool is too
+  small, the loader collects garbage, tries again (compacting again if
+  that helps), and only then raises "out of texture memory".
+* **Cost:** the call waits for the next vertical blank (up to one frame),
+  copies the live data inside VRAM (only the blocks above the first hole
+  move; `tests/vramfrag` moved 121 KB), then keeps the bank mapped to the
+  CPU until line 215 has passed (at most one more frame). In total about
+  one to two frames, inside a call that is loading a file anyway.
+* **What you may see:** while the copy runs, the 3D engine cannot read the
+  banks, and the frame on screen was built before the compaction with the
+  old addresses. Images that moved can look wrong for one frame, until the
+  game draws its next frame. melonDS's threaded software renderer keeps
+  its own copy of texture memory and showed stale texels after a
+  compaction until the banks were seen remapped at line 215; that is why
+  the banks stay unmapped until then.
+* **Statistics:** `love.graphics.getStats()` has `texturefree`,
+  `texturelargest`, `palettefree`, `palettelargest` (bytes; "largest" is
+  the largest image or palette that fits without compacting),
+  `compactions` and `compactedbytes`.
+* **Limits:** compaction cannot create memory: a texture larger than the
+  free total still fails. Up to 999 textures can exist at once (texture
+  names). Canvases (banks C/D, §4.1) have their own 128 KB allocator, which
+  is not compacted: creating and releasing canvases of different sizes can
+  still leave "Out of canvas memory" with enough canvas memory free in
+  total. Inline C must not use libnds' `glTexImage2D` / `glColorTable`:
+  banks A, B and E are locked against libnds' allocator, so such calls
+  fail.
+* **Main RAM:** the allocator's tables take about 30 KB of static memory
+  (bss).
+* **Test ROM:** `tests/vramfrag` (`build.bat tests\vramfrag`) fragments
+  both pools on purpose, loads an image that only fits after a compaction,
+  draws every live image in a fixed place (the picture must not change when
+  textures move) and prints PASS or FAIL. The host build models both pools
+  byte for byte, with the same allocator, so host screenshots show a
+  texture that moved wrongly too.
 
 ## 4.4 DSi mode (16 MB)
 

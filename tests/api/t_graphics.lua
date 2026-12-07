@@ -36,6 +36,23 @@ function t.line_state()
     T.errors(function() g.setLineJoin("round") end, "round", "invalid join")
 end
 
+-- Points given as a table are read with negative stack indices; the fast
+-- number reader once took those as absolute and read whatever sat below the
+-- call (here the local `r`), so every point became (4, 4) and nothing drew.
+function t.line_from_table_with_locals_on_the_stack()
+    g.setLineJoin("miter")
+    local pts, r = { 40, 40, 60, 50, 80, 70, 100, 80, 140, 90 }, 4
+    g.setLineWidth(r)
+    g.present()                                 -- getStats reports the last finished frame
+    g.line(pts)
+    g.present()
+    T.eq(g.getStats().polygons, 4, "4 segments drawn")
+    g.polygon("line", { 10, 10, 50, 10, 30, 40 })
+    g.present()
+    T.eq(g.getStats().polygons, 3, "polygon outline drawn")
+    g.setLineWidth(1)
+end
+
 function t.push_all_restores_state()
     g.setColor(1, 0, 0, 1)
     g.setLineWidth(1)
@@ -160,9 +177,23 @@ end
 function t.stats_shape()
     local s = g.getStats()
     for _, k in ipairs({ "drawcalls", "texturememory", "images", "fonts", "canvases",
-                         "polygons", "vertices", "dropped" }) do
+                         "polygons", "vertices", "dropped", "texturefree", "texturelargest",
+                         "palettefree", "palettelargest", "compactions", "compactedbytes" }) do
         T.eq(type(s[k]), "number", "stats." .. k)
     end
+end
+
+function t.texture_vram_stats()
+    local s0 = g.getStats()
+    T.eq(s0.texturelargest <= s0.texturefree, true, "largest <= free")
+    local img = g.newImage("gfx/pal256.png")
+    local s1 = g.getStats()
+    T.eq(s0.texturefree - s1.texturefree, 64 * 64, "texels taken")
+    T.eq(s0.palettefree - s1.palettefree, 200 * 2, "palette taken")
+    img:release()
+    local s2 = g.getStats()
+    T.eq(s2.texturefree, s0.texturefree, "texels back")
+    T.eq(s2.palettefree, s0.palettefree, "palette back")
 end
 
 function t.renderer_info()

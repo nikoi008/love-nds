@@ -514,6 +514,7 @@ void lnds_open_nds(lua_State *L)
     lnds_register(L, "nds", nds_fns, NULL);
     lua_getfield(L, -1, "nds");
     lnds_profile_register(L);
+    lnds_camera_register(L);
     lua_pop(L, 1);
 }
 

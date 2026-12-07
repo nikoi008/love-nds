@@ -64,16 +64,10 @@ void cv_vram_unregister(int name)
 
 void cv_vram_bind(int name)
 {
+    // Image textures are bound by writing the same register (r3d_hw_bind),
+    // so nothing else remembers what is bound.
     if (name >= CV_NAME_BASE && name < CV_MAX_TEX)
-    {
-        // libnds remembers which texture it bound last and skips a repeated
-        // glBindTexture. Writing the register directly behind its back would
-        // leave the canvas bound when libnds is next asked for the texture it
-        // thinks is still active (text drawn after a canvas showed canvas
-        // pieces). Binding "no texture" first resets what it remembers.
-        glBindTexture(0, 0);
         GFX_TEX_FORMAT = tex_param[name - CV_NAME_BASE];
-    }
 }
 
 int cv_vram_back(void)

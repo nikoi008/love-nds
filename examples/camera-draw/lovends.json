@@ -1,0 +1,6 @@
+{
+  "title": "Camera draw",
+  "subtitle": "love-nds (DSi only)",
+  "dsi_only": true,
+  "ignore": ["README.md"]
+}

@@ -158,6 +158,8 @@ static void canvas_free(canvas_t *c)
 
 // --- creation ----------------------------------------------------------------------
 
+static canvas_t *create_canvas(lua_State *L, int w, int h);
+
 // newCanvas([width, height [, settings]])
 static int l_newCanvas(lua_State *L)
 {
@@ -176,12 +178,20 @@ static int l_newCanvas(lua_State *L)
             lnds_warn_once(LNDS_WARN_CANVAS_MSAA, "canvas multisampling is not supported (ignored)");
         lua_pop(L, 1);
     }
+    create_canvas(L, w, h);
+    return 1;
+}
 
+// Pushes a new w x h canvas (raises a Lua error if it cannot be made).
+static canvas_t *create_canvas(lua_State *L, int w, int h)
+{
+    if (lnds_plat_dual_active())
+        luaL_error(L, "canvases are not available in dual-screen mode (both use VRAM banks C and D)");
     int index = 0;
     while (index < MAX_CANVASES && by_index[index] != NULL)
         index++;
     if (index == MAX_CANVASES)
-        return luaL_error(L, "Too many canvases (love-nds: %d at a time)", MAX_CANVASES);
+        luaL_error(L, "Too many canvases (love-nds: %d at a time)", MAX_CANVASES);
 
     int tex_w = pow2_at_least((int)w), tex_h = pow2_at_least((int)h);
     unsigned vbytes = (unsigned)tex_w * (unsigned)h * 2u;
@@ -195,9 +205,9 @@ static int l_newCanvas(lua_State *L)
     c->vram_off = cv_vram_alloc(vbytes);
     if (c->vram_off < 0)
     {
-        return luaL_error(L, "Out of canvas memory: a %dx%d canvas needs %d KB of the %d KB texture "
-                             "slot canvases share (%d KB in use)", (int)w, (int)h, (int)((vbytes + 1023) / 1024),
-                          (int)(CV_VRAM_SIZE / 1024), (int)(cv_vram_used() / 1024));
+        luaL_error(L, "Out of canvas memory: a %dx%d canvas needs %d KB of the %d KB texture "
+                      "slot canvases share (%d KB in use)", (int)w, (int)h, (int)((vbytes + 1023) / 1024),
+                   (int)(CV_VRAM_SIZE / 1024), (int)(cv_vram_used() / 1024));
     }
     c->vram_bytes = vbytes;
     size_t bytes = (size_t)tex_w * (size_t)tex_h * 2u;
@@ -205,7 +215,7 @@ static int l_newCanvas(lua_State *L)
     if (mem == NULL)
     {
         canvas_free(c);
-        return luaL_error(L, "Out of memory for a %dx%d canvas", (int)w, (int)h);
+        luaL_error(L, "Out of memory for a %dx%d canvas", (int)w, (int)h);
     }
 #ifdef LNDS_HOST
     memset(mem, 0xA5, GUARD_BYTES);
@@ -247,7 +257,12 @@ static int l_newCanvas(lua_State *L)
     ncanvases++;
     c->live = true;
     c->img.released = false;
-    return 1;
+    return c;
+}
+
+cv_target_t *lnds_canvas_new(lua_State *L, int w, int h)
+{
+    return &create_canvas(L, w, h)->t;
 }
 
 static int m_gc(lua_State *L)

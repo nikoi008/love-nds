@@ -34,6 +34,8 @@ int main(int argc, char **argv)
     irqInit();
     fifoInit();
     installSystemFIFO();    // power, sleep, battery, DSi SD card, firmware
+    if (isDSiMode())
+        installCameraFIFO();    // the ARM9's cameraInit/cameraSelect (love.nds.camera)
 
     fifoSetValue32Handler(LNDS_FIFO_CHANNEL, ipc_handler, NULL);
 

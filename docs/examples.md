@@ -167,6 +167,21 @@ Records with LÖVE's `RecordingDevice` and plays the recording back:
 
 See [08-audio.md](08-audio.md#88-recording).
 
+## Camera draw (`examples/camera-draw`, DSi only)
+
+<img src="img/host/camera-draw_110.png" width="256" alt="Camera draw">
+
+Take a photo with the DSi camera, then draw on it with the stylus (the
+picture above is the host build's simulated camera, a test pattern):
+
+* The live picture fills the touch screen; tap it or press A to take the
+  photo, L / R pick the inner / outer camera.
+* Then the stylus draws. X changes the colour, Y the brush size, L turns the
+  eraser on and off (it removes whole strokes), SELECT clears the drawing, B
+  goes back to the camera. The top screen shows the controls.
+* Uses `love.nds.camera` ([05-api.md](05-api.md#lovendscamera-dsi-cameras)).
+  The ROM is DSi-only: on a DS it shows the "needs DSi mode" screen.
+
 ## Save (`examples/save`)
 
 A launch counter and a tap counter saved to the SD card with

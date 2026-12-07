@@ -14,6 +14,7 @@
 #include "core/log.h"
 #include "core/fixconv.h"
 #include "gfx/r3d.h"
+#include "gfx/tvram.h"
 #include "lnds/lbind.h"
 #include "lnds/lgfx.h"
 
@@ -760,6 +761,7 @@ static int l_present(lua_State *L)
 {
     lnds_audio_update();            // once per frame, whatever love.run does
     lnds_canvas_end_frame(L);       // a canvas must not stay the target
+    lnds_camera_update();           // a new camera frame goes into its canvas
     lnds_canvas_flush();            // changed canvases go to texture memory before the swap
     r3d_end_frame();
     r3d_begin_frame();
@@ -781,7 +783,7 @@ static int l_reset(lua_State *L)
 static int l_getStats(lua_State *L)
 {
     const r3d_stats_t *s = r3d_get_stats();
-    lua_createtable(L, 0, 11);
+    lua_createtable(L, 0, 18);
     lua_pushinteger(L, s->draws);   lua_setfield(L, -2, "drawcalls");
     lua_pushinteger(L, 0);          lua_setfield(L, -2, "drawcallsbatched");
     lua_pushinteger(L, 0);          lua_setfield(L, -2, "canvasswitches");
@@ -795,6 +797,19 @@ static int l_getStats(lua_State *L)
     lua_pushinteger(L, s->polys);   lua_setfield(L, -2, "polygons");
     lua_pushinteger(L, s->verts);   lua_setfield(L, -2, "vertices");
     lua_pushinteger(L, s->dropped); lua_setfield(L, -2, "dropped");
+    // love-nds extras: texture memory (gfx/tvram.h). "largest" is the
+    // biggest texture that fits without a compaction.
+    tvram_stats_t t, p;
+    tvram_get_stats(TVRAM_TEX, &t);
+    tvram_get_stats(TVRAM_PAL, &p);
+    lua_pushinteger(L, t.free);     lua_setfield(L, -2, "texturefree");
+    lua_pushinteger(L, t.largest);  lua_setfield(L, -2, "texturelargest");
+    lua_pushinteger(L, p.free);     lua_setfield(L, -2, "palettefree");
+    lua_pushinteger(L, p.largest);  lua_setfield(L, -2, "palettelargest");
+    lua_pushinteger(L, t.compactions + p.compactions);
+    lua_setfield(L, -2, "compactions");
+    lua_pushinteger(L, t.moved + p.moved);
+    lua_setfield(L, -2, "compactedbytes");
     return 1;
 }
 

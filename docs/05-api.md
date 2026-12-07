@@ -149,7 +149,11 @@ end
   `getDepthMode`, `getFrontFaceWinding`, `getMeshCullMode`, `flushBatch`
   (no-op), `discard` (no-op), `present`
 * **~** `getStats`: LÖVE's fields plus `polygons`, `vertices`, `dropped`
-  (hardware budget of the last frame)
+  (hardware budget of the last frame) and texture memory: `texturefree`,
+  `texturelargest` (bytes free in the 256 KB of texels, and the largest
+  free block), `palettefree`, `palettelargest` (the same for the 64 KB of
+  palettes), `compactions`, `compactedbytes` (automatic compactions so far,
+  see [04-memory.md](04-memory.md#431-texture-memory-fragmentation-and-compaction))
 
 **Not available** (✗): `newShader`, `validateShader`,
 `newMesh`, `newParticleSystem`,
@@ -345,6 +349,7 @@ In melonDS, saving needs an emulated SD card
 | `console(text)` | write to the bottom-screen console (ANSI cursor codes work) |
 | `isDSi()` | running in DSi mode |
 | `audioStats()` | table: `available`, `voices`, `music` (state), `underruns`, `starved`, `samplesPlayed`, `ringFree` |
+| `camera` | the DSi cameras: a table of functions, see [love.nds.camera](#lovendscamera-dsi-cameras) |
 | `getMicLevel()` | 0..1: loudness of the last 1/60 s of microphone input while a RecordingDevice records (RMS, a full-scale sine is 1); 0 otherwise. See [08-audio.md](08-audio.md#88-recording) |
 | `setProfiler(on [, console [, sampling]])` | start/stop the profiler. It measures, it changes nothing. With `console` (default true) it writes a report to the console screen every second; `sampling` adds the Lua instruction sampling (slows the game); see below |
 | `isProfiling()`, `setProfilerSampling(on)`, `isProfilerSampling()` | profiler state |
@@ -399,6 +404,48 @@ inside vblank.
 * `setMainScreen` is remembered and applies again when it is switched off.
 * Each screen only changes every second frame, so game code that animates in
   `love.draw` must use `dt` from `love.update`, not count draw calls.
+
+### love.nds.camera (DSi cameras)
+
+A love-nds extension: LÖVE has no camera API. The DSi's two cameras work in
+DSi mode only, so a game that needs them is built DSi-only (`"dsi_only":
+true` in `lovends.json`, [getting-started.md](getting-started.md)).
+
+| Function | |
+|---|---|
+| `camera.isAvailable()` | true in DSi mode |
+| `camera.open([which])` | `"outer"` (default, facing away) or `"inner"` (facing the player). Returns a 256×192 Canvas that shows the live picture, or `nil` and a message |
+| `camera.select(which)` | switch cameras while open; returns true on success |
+| `camera.stop()`, `camera.start()` | freeze / resume the picture. While stopped the canvas is the game's: draw on it with `setCanvas` |
+| `camera.isOpen()`, `camera.isRunning()`, `camera.getCamera()` | state; `getCamera()` is `"inner"`, `"outer"` or nil |
+| `camera.getCanvas()` | the canvas from `open` (nil when closed) |
+| `camera.getFrameCount()` | frames received since `open` |
+| `camera.close()` | power the camera off. The canvas stays a normal canvas |
+
+```lua
+local cam = love.nds.camera
+local photo = assert(cam.open("inner"))   -- a Canvas
+function love.keypressed(k) if k == "x" then cam.stop() end end   -- A: take the photo
+function love.draw() love.graphics.draw(photo) end
+```
+
+* Each new frame (the camera delivers about 15–30 per second) is copied
+  into the canvas before the frame is shown; `love.graphics.draw(canvas)`
+  costs what drawing any canvas costs.
+* The canvas takes 96 KB of the 128 KB canvas memory
+  ([04-memory.md](04-memory.md#43-vram-656-kb)), so `open` fails with the
+  usual "Out of canvas memory" error if larger canvases exist, and
+  dual-screen mode can't be used with it. Draw on the touch screen with
+  `love.nds.setMainScreen("bottom")` instead.
+* There is no way to read the pixels from Lua yet (love.image is not
+  available), so photos cannot be saved to a file.
+* How it works: libnds' camera driver (`cameraInit`/`cameraSelect` through
+  the ARM7, which runs `installCameraFIFO` in DSi mode) and
+  `cameraStartTransfer` with NDMA channel 1 into a main-RAM buffer; a finished
+  frame is copied into the canvas with the alpha bit set. The host test
+  build has a simulated camera (colour bars and a moving square;
+  `LNDS_HOST_CAMERA=none` makes it unavailable).
+* Example: `examples/camera-draw` (take a photo, draw on it).
 
 ### Profiler
 
